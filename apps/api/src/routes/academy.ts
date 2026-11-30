@@ -342,6 +342,38 @@ router.delete('/admin/courses/:id', asyncRoute(async (req, res) => {
   await prisma.auditLog.create({ data: { actorId: req.auth!.userId, action: 'COURSE_ARCHIVE', entityType: 'Course', entityId: courseId } });
   res.json({ data: { id: courseId, status: 'ARCHIVED' } });
 }));
+router.delete('/admin/courses/:id/permanent', asyncRoute(async (req, res) => {
+  const courseId = id.parse(req.params.id);
+  await prisma.$transaction(async tx => {
+    const course = await tx.course.findFirst({
+      where: { id: courseId, tenantId: null },
+      select: { title: true, _count: { select: {
+        batches: true, directEnrollments: true, directOrders: true, certificates: true,
+      } } },
+    });
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Course not found.');
+    const { batches, directEnrollments, directOrders, certificates } = course._count;
+    const hasHistory = batches || directEnrollments || directOrders || certificates
+      || await tx.quiz.findFirst({
+        where: { courseId, OR: [{ attempts: { some: {} } }, { studentAssignments: { some: {} } }] }, select: { id: true },
+      })
+      || await tx.assignment.findFirst({
+        where: { courseId, submissions: { some: {} } }, select: { id: true },
+      });
+    if (hasHistory) fail(409, 'COURSE_HAS_HISTORY', 'This course has linked records. Archive it to preserve student, payment, or certificate history.');
+
+    await tx.lesson.deleteMany({ where: { courseId } });
+    await tx.courseModule.deleteMany({ where: { courseId } });
+    await tx.quiz.deleteMany({ where: { courseId } });
+    await tx.assignment.deleteMany({ where: { courseId } });
+    await tx.course.delete({ where: { id: courseId, tenantId: null } });
+    await tx.auditLog.create({ data: {
+      actorId: req.auth!.userId, action: 'COURSE_DELETE', entityType: 'Course', entityId: courseId,
+      metadata: { title: course.title },
+    } });
+  }, { isolationLevel: 'Serializable' });
+  res.json({ data: { id: courseId } });
+}));
 router.patch('/admin/courses/:id', asyncRoute(async (req, res) => {
   const courseId = id.parse(req.params.id);
   const data = courseInput.partial().parse(req.body);

@@ -113,6 +113,22 @@ async function save(event: FormEvent) {
  } finally { setUploadPercent(undefined); setBusy(false); }
 }
 async function archive(c:AdminCourse){if(!window.confirm(`Archive ${c.title}? Existing enrollments remain recorded.`))return;try{await api(`/academy/admin/courses/${c.id}`,{method:'DELETE'});load();}catch(e){setError(messageFromError(e))}}
+async function deleteCourse(course: AdminCourse) {
+ if (busy || !window.confirm(`Permanently delete “${course.title}” and its lessons and assessments? This cannot be undone.`)) return;
+ setBusy(true);
+ setError('');
+ setNotice('');
+ try {
+  await api(`/academy/admin/courses/${course.id}/permanent`, { method: 'DELETE' });
+  setNotice('Course deleted.');
+  if (courses.length === 1 && page > 1) setPage(page - 1);
+  else await load();
+ } catch (error) {
+  setError(messageFromError(error));
+ } finally {
+  setBusy(false);
+ }
+}
 async function setCourseStatus(course: AdminCourse, status: 'PUBLISHED' | 'DRAFT') {
  try {
   await api(`/academy/admin/courses/${course.id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
@@ -146,6 +162,7 @@ return <><PageTitle kicker="COURSE MANAGEMENT" title={courseTrackInfo(track)?.ti
       {course.status === 'DRAFT' ? 'Publish' : course.status === 'ARCHIVED' ? 'Restore as draft' : 'Unpublish'}
      </button>
      {course.status !== 'ARCHIVED' && <button className="academy-small-button academy-danger" onClick={() => void archive(course)}>Archive</button>}
+     <button className="academy-small-button academy-danger" disabled={busy} onClick={() => void deleteCourse(course)}>Delete permanently</button>
     </div></td>
    </tr>)}</tbody>
   </table></div>
