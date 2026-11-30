@@ -1,0 +1,130 @@
+.course-access-layout {
+  display: grid;
+  grid-template-columns: minmax(225px, 295px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.course-access-search h2,
+.course-access-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+}
+
+.course-access-results,
+.course-access-enrollments {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+}
+
+.course-access-results {
+  display: grid;
+  gap: 8px;
+}
+
+.course-access-results button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 11px 12px;
+  border-radius: 9px;
+  border: 1px solid #e4eaf3;
+  background: #fff;
+}
+
+.course-access-results button:hover,
+.course-access-results button[aria-pressed="true"] {
+  border-color: #8ba9e4;
+  background: #eff5ff;
+}
+
+.course-access-results span,
+.course-access-muted,
+.course-access-enrollment-meta,
+.course-access-student p {
+  color: #52647c;
+  font-size: 13px;
+}
+
+.course-access-empty {
+  display: grid;
+  min-height: 230px;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  color: #52647c;
+  gap: 7px;
+}
+
+.course-access-empty h2,
+.course-access-empty p,
+.course-access-student h2,
+.course-access-student p {
+  margin: 0;
+}
+
+.course-access-student {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 17px;
+  margin-bottom: 17px;
+  border-bottom: 1px solid #e4eaf3;
+}
+
+.course-access-enrollments li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 0;
+}
+
+.course-access-enrollments li + li {
+  border-top: 1px solid #e4eaf3;
+}
+
+.course-access-enrollment-meta,
+.course-access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.course-access-enrollment-meta {
+  margin-top: 5px;
+}
+
+.course-access-actions {
+  justify-content: flex-end;
+}
+
+.course-access-revoke {
+  padding: 10px 15px;
+  border: 1px solid #a72525;
+  border-radius: 9px;
+  background: #a72525;
+  color: #fff;
+  font-weight: 700;
+}
+
+.course-access-confirm textarea,
+.course-access-grant textarea {
+  resize: vertical;
+}
+
+@media (max-width: 860px) {
+  .course-access-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

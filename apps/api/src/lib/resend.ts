@@ -13,12 +13,13 @@ export type ResendConfig = NonNullable<ReturnType<typeof resendConfig>>;
 
 export async function sendResendEmail(
   config: ResendConfig,
-  message: { to: string; subject: string; text: string; html: string },
+  message: { to: string; subject: string; text: string; html?: string; attachments?: { filename: string; content: string }[] },
+  idempotencyKey?: string,
 ) {
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json', ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }) },
       body: JSON.stringify({ ...message, to: [message.to], from: config.from }),
       signal: AbortSignal.timeout(10_000),
     });

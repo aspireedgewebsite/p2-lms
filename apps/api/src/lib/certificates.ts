@@ -1,86 +1,116 @@
 import { visibleLesson } from './lessons.js';
-import { quizAudience } from './assessment.js';
-import type { CertificateTemplate, Prisma } from '@prisma/client';
+import { CourseTrack, type Prisma } from '@prisma/client';
 import { z } from 'zod';
-import PDFDocument from 'pdfkit';
-import QRCode from 'qrcode';
 import { enrollmentActive } from './enrollment.js';
 import { fail } from './http.js';
+import { renderCertificateDesign } from './certificate-design.js';
 
-export const templateInput = z.object({
-  name: z.string().trim().min(3).max(80), brandName: z.string().trim().min(2).max(80),
-  signatory: z.string().trim().min(2).max(80), accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  requireAllLessons: z.boolean(), requireQuizzes: z.boolean(), requireAssignments: z.boolean(),
-  assignmentPassPercent: z.number().int().min(1).max(100),
-}).strict();
-export const certificateSnapshot = z.object({ studentName: z.string(), courseTitle: z.string(), brandName: z.string(), signatory: z.string(), accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/), templateId: z.string().uuid(), verificationOrigin: z.string().url(), requirements: z.object({ requireAllLessons: z.boolean(), requireQuizzes: z.boolean(), requireAssignments: z.boolean(), assignmentPassPercent: z.number() }) });
+const trackCertificates = {
+  SKILL_BOOST: { title: 'Skill Boost Certificate', color: '#0752cc' },
+  PROFESSIONAL_MASTERY: { title: 'Professional Mastery Certificate', color: '#6d28a0' },
+  CAREER_LAUNCH: { title: 'Career Launch Certificate', color: '#08766c' },
+} satisfies Record<CourseTrack, { title: string; color: string }>;
 
-export function buildCertificateSnapshot(studentName: string, courseTitle: string, template: CertificateTemplate) {
+export const certificateDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+const coursePeriod = z.object({ courseStartDate: z.string().date(), courseEndDate: z.string().date() });
+type CoursePeriod = z.infer<typeof coursePeriod>;
+
+export function validateCoursePeriod(period: CoursePeriod, issuedAt: Date) {
+  if (period.courseStartDate > period.courseEndDate) {
+    fail(422, 'INVALID_COURSE_PERIOD', 'Course completion date must be on or after the start date.');
+  }
+  if (period.courseEndDate > certificateDate.format(issuedAt)) {
+    fail(422, 'INVALID_COURSE_PERIOD', 'Course completion date cannot be in the future.');
+  }
+  return coursePeriod.parse({ courseStartDate: period.courseStartDate, courseEndDate: period.courseEndDate });
+}
+
+export const coursePeriodFields = coursePeriod.shape;
+export const certificateSnapshot = z.object({ studentName: z.string(), courseTitle: z.string(), brandName: z.string(), signatory: z.string(), accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/), certificateTitle: z.string().optional(), coursePeriod: coursePeriod.optional(), issueDate: z.string().date().optional(), track: z.nativeEnum(CourseTrack).optional(), verificationOrigin: z.string().url() });
+
+export function buildCertificateSnapshot(studentName: string, courseTitle: string, track: CourseTrack, period: CoursePeriod, issueDate?: string) {
+  const { title, color } = trackCertificates[track];
   return {
-    studentName, courseTitle, templateId: template.id, brandName: template.brandName,
-    signatory: template.signatory, accentColor: template.accentColor,
+    studentName, courseTitle, brandName: 'Aspireedge Pvt. Ltd.', signatory: 'Aspireedge',
+    accentColor: color, certificateTitle: title, coursePeriod: period, track,
+    ...(issueDate && { issueDate }),
     verificationOrigin: new URL(process.env.WEB_ORIGIN || 'http://localhost:5173').origin,
-    requirements: {
-      requireAllLessons: template.requireAllLessons, requireQuizzes: template.requireQuizzes,
-      requireAssignments: template.requireAssignments, assignmentPassPercent: template.assignmentPassPercent,
-    },
   };
 }
 
-export async function certificateEligibility(tx: Prisma.TransactionClient, userId: string, courseId: string) {
-  const enrollment = await tx.directEnrollment.findUnique({ where: { userId_courseId: { userId, courseId } }, include: {
-    user: { select: { name: true, directStudent: { select: { status: true } } } }, progress: { select: { lessonId: true } },
-    course: { include: { certificateTemplate: true, lessons: { where: visibleLesson, select: { id: true } }, quizzes: { where: { published: true, OR: quizAudience(userId) }, include: { attempts: { where: { userId, status: 'SUBMITTED', passed: true }, select: { id: true }, take: 1 } } }, assignments: { where: { published: true }, include: { submissions: { where: { userId }, orderBy: { submittedAt: 'desc' }, take: 1, include: { reviews: { orderBy: { createdAt: 'desc' }, take: 1 } } } } } } },
-  } });
-  if (!enrollment || enrollment.course.tenantId !== null) fail(404, 'ENROLLMENT_NOT_FOUND', 'Student course enrollment not found.');
-  if (!enrollmentActive(enrollment) || enrollment.user.directStudent?.status !== 'ACTIVE') fail(403, 'ACCESS_REQUIRED', 'An active student and active course enrollment are required.');
-  const template = enrollment.course.certificateTemplate;
-  if (!template) fail(409, 'TEMPLATE_REQUIRED', 'Assign a certificate template to this course first.');
-  const lessons = enrollment.course.lessons;
-  const completedIds = new Set(enrollment.progress.map(p => p.lessonId));
-  const completed = lessons.filter(l => completedIds.has(l.id)).length;
-  const unpassedQuizzes = enrollment.course.quizzes.filter(q => !q.attempts.length).map(q => q.title);
-  const unpassedAssignments = enrollment.course.assignments.filter(a => {
-    const review = a.submissions[0]?.reviews[0];
-    return !review || review.score * 100 < a.maxScore * template.assignmentPassPercent;
-  }).map(a => a.title);
-  const reasons = [
-    ...(template.requireAllLessons && (!lessons.length || completed !== lessons.length) ? [`Complete all lessons (${completed}/${lessons.length}).`] : []),
-    ...(template.requireQuizzes && unpassedQuizzes.length ? [`Pass quizzes: ${unpassedQuizzes.join(', ')}.`] : []),
-    ...(template.requireAssignments && unpassedAssignments.length ? [`Pass assignments: ${unpassedAssignments.join(', ')}.`] : []),
-  ];
-  return { enrollment, template, eligible: !reasons.length, reasons, completedLessons: completed, totalLessons: lessons.length };
+export function certificateTitleForTrack(track: CourseTrack) {
+  return trackCertificates[track].title;
 }
 
-export async function renderCertificate(record: { id: string; snapshot: unknown; issuedAt: Date; revokedAt: Date | null }) {
+export const certificateEnrollmentInclude = {
+  user: { select: { name: true, email: true, directStudent: { select: { status: true } } } },
+  progress: { select: { lessonId: true } },
+  course: { include: { lessons: { where: visibleLesson, select: { id: true } } } },
+} satisfies Prisma.DirectEnrollmentInclude;
+
+type CertificateEnrollment = Prisma.DirectEnrollmentGetPayload<{ include: typeof certificateEnrollmentInclude }>;
+
+export function checkCertificateRequirements(enrollment: CertificateEnrollment) {
+  const { lessons } = enrollment.course;
+  const completedIds = new Set(enrollment.progress.map(progress => progress.lessonId));
+  const completedLessons = lessons.filter(lesson => completedIds.has(lesson.id)).length;
+  const totalLessons = lessons.length;
+  const eligible = totalLessons > 0 && completedLessons === totalLessons;
+  const reasons = eligible ? [] : [totalLessons
+    ? `Complete all lessons (${completedLessons}/${totalLessons}).`
+    : 'The course needs at least one published lesson.'];
+  return { enrollment, eligible, reasons, completedLessons, totalLessons };
+}
+
+export async function certificateEligibility(tx: Prisma.TransactionClient, userId: string, courseId: string) {
+  const enrollment = await tx.directEnrollment.findUnique({
+    where: { userId_courseId: { userId, courseId } }, include: certificateEnrollmentInclude,
+  });
+  if (!enrollment || enrollment.course.tenantId !== null) fail(404, 'ENROLLMENT_NOT_FOUND', 'Student course enrollment not found.');
+  if (!enrollmentActive(enrollment) || enrollment.user.directStudent?.status !== 'ACTIVE') fail(403, 'ACCESS_REQUIRED', 'An active student and active course enrollment are required.');
+  return checkCertificateRequirements(enrollment);
+}
+
+const trackLabels: Record<CourseTrack, string> = {
+  SKILL_BOOST: 'Skill Boost',
+  PROFESSIONAL_MASTERY: 'Professional Mastery',
+  CAREER_LAUNCH: 'Career Launch',
+};
+
+export function certificateTrack(snapshot: z.infer<typeof certificateSnapshot>, courseTrack?: CourseTrack) {
+  return snapshot.track ?? Object.values(CourseTrack).find(track => trackCertificates[track].title === snapshot.certificateTitle) ?? courseTrack;
+}
+
+const printDate = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+export async function renderCertificate(record: {
+  id: string; courseId?: string | null; snapshot: unknown; issuedAt: Date; revokedAt: Date | null;
+  course?: { track: CourseTrack; durationHours: number | null } | null;
+}, sample = false) {
+  if (record.revokedAt) fail(409, 'CERTIFICATE_REVOKED', 'This certificate has been revoked.');
   const data = certificateSnapshot.parse(record.snapshot);
-  if (!process.env.CERTIFICATE_FONT_PATH && /[^\x20-\x7E]/.test([data.studentName, data.courseTitle, data.brandName, data.signatory].join(''))) fail(503, 'CERTIFICATE_FONT_REQUIRED', 'Configure a certificate font supporting these characters before downloading.');
-  const verifyUrl = `${data.verificationOrigin}/verify-certificate/${record.id}`;
-  const qr = await QRCode.toBuffer(verifyUrl, { type: 'png', errorCorrectionLevel: 'M', width: 256, margin: 2 });
-  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 40, info: { Title: 'AspireEdge course certificate', Author: data.brandName } });
-  const chunks: Buffer[] = [];
-  const result = new Promise<Buffer>((resolve, reject) => { doc.on('data', c => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); });
-  if (process.env.CERTIFICATE_FONT_PATH) doc.font(process.env.CERTIFICATE_FONT_PATH);
-  const width = doc.page.width, height = doc.page.height;
-  doc.rect(22, 22, width - 44, height - 44).lineWidth(2).stroke(data.accentColor);
-  doc.rect(30, 30, width - 60, height - 60).lineWidth(0.5).stroke('#ccd4e8');
-  function centered(text: string, y: number, size: number, color = '#182744', maxHeight = 64) {
-    doc.fontSize(size);
-    while (doc.heightOfString(text, { width: width - 130 }) > maxHeight && size > 10) doc.fontSize(--size);
-    doc.fillColor(color).text(text, 65, y, { width: width - 130, align: 'center', height: maxHeight, ellipsis: true });
+  if (!process.env.CERTIFICATE_FONT_PATH && /[^\x20-\x7E]/.test([data.studentName, data.courseTitle].join(''))) {
+    fail(503, 'CERTIFICATE_FONT_REQUIRED', 'Configure a certificate font supporting these characters before downloading.');
   }
-  centered(data.brandName, 63, 18, data.accentColor, 40);
-  centered(record.revokedAt ? 'REVOKED CERTIFICATE' : 'CERTIFICATE OF COMPLETION', 120, 27, record.revokedAt ? '#b42318' : '#182744', 40);
-  centered('This certifies that', 184, 12);
-  centered(data.studentName, 214, 30);
-  centered('has completed the course', 286, 12);
-  centered(data.courseTitle, 317, 24);
-  doc.fontSize(11).fillColor('#182744').text(`Issued ${record.issuedAt.toISOString().slice(0, 10)}`, 65, 414, { width: 380 });
-  doc.text(data.signatory, 65, 441, { width: 380, height: 40, ellipsis: true });
-  doc.fontSize(9).fillColor('#52627b').text('Authorized signatory', 65, 484);
-  doc.image(qr, width - 180, 397, { width: 105, height: 105 });
-  doc.fontSize(8).text('Scan to verify current status', width - 197, 509, { width: 140, align: 'center' });
-  doc.fontSize(8).fillColor('#52627b').text(`Certificate ID: ${record.id}`, 65, 535, { width: width - 130 });
-  doc.end();
-  return result;
+  const origin = new URL(data.verificationOrigin);
+  let verificationOrigin = origin.origin;
+  if (process.env.NODE_ENV === 'production' && (origin.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname))) {
+    const configured = new URL(process.env.WEB_ORIGIN || 'http://localhost');
+    if (configured.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(configured.hostname)) {
+      fail(503, 'CERTIFICATE_VERIFICATION_ORIGIN_REQUIRED', 'Configure the public HTTPS website origin before generating certificates.');
+    }
+    verificationOrigin = configured.origin;
+  }
+  const track = certificateTrack(data, record.course?.track);
+  const courseDates = data.coursePeriod
+    ? [data.coursePeriod.courseStartDate, data.coursePeriod.courseEndDate].map(date => printDate.format(new Date(date))).join(' to ')
+    : undefined;
+  const duration = record.course?.durationHours ? `${record.course.durationHours} hours` : undefined;
+  return renderCertificateDesign({
+    studentName: data.studentName, courseTitle: data.courseTitle,
+    track: track ? trackLabels[track] : 'Course program', professional: track === 'PROFESSIONAL_MASTERY',
+    courseDates, duration, issueDate: printDate.format(new Date(data.issueDate ?? certificateDate.format(record.issuedAt))),
+    id: record.id, verifyUrl: `${verificationOrigin}/verify-certificate/${record.id}`,
+    issuedAt: record.issuedAt, direct: record.courseId === null, sample,
+  });
 }

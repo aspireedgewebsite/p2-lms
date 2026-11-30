@@ -119,3 +119,14 @@ For **free courses** (`pricePaise=0`), the student may enroll without admin appr
 
 See `docs/ACADEMY_IMPLEMENTATION_STATUS.md` for the delivered feature status and remaining work.
 # Internship-LMS
+
+## Certificate artwork and verification
+
+The API renders a single A4 landscape PDF with PDFKit. The same renderer serves signed-in preview and download and creates certificate email attachments. It loads student name, course title, track, date range and issue date from the issued record. Older course certificates without recorded dates can show the course's configured duration when available. Each QR points to the existing public verification page for the original certificate UUID. The verification page shows validity or revocation and omits private account and payment details.
+
+- Publicly permitted logo artwork lives in `apps/api/assets/certificates`. Keep it with the API source/build deployment. Replacing an image with a different canvas or crop requires adjusting its placement in `apps/api/src/lib/certificate-design.ts`.
+- Use `CERTIFICATE_STARTUP_LOGOS_AUTHORIZED=true` only after confirming permission for both Startup marks. The local watermarked samples show the requested visual placement.
+- The combined director signature and company stamp appears above the Director label. Keep the original transparent image outside any static directory and outside source control. Set `CERTIFICATE_SIGNATURE_STAMP_PATH` to its private path. Locally the API also checks `apps/api/.local-storage/certificate-branding/director-signature-stamp.png`. In production the file is required. On Render use a secret file or private mounted file. On a Hostinger VPS use a private file readable by the API service account.
+- Set `WEB_ORIGIN` to the public HTTPS site origin in production. Keep historical public origins routable so previously printed QR codes remain usable. A configured `CERTIFICATE_FONT_PATH` must cover any non-ASCII scripts used in student names or course titles.
+- Student applications use the existing active enrollment and lesson completion checks. Administrators review applications or use the existing manual issuance actions. Students can preview or print in their browser's PDF viewer, download, and copy the verification link from My Certificates. Issued certificates regenerate on demand with their existing IDs. Revoke certificates through the existing admin action.
+- The artwork update requires no database migration. Run `npm run build -w @aspireedge/api`, then run `node dist/prisma/certificate-samples.js` from `apps/api` to regenerate the three private, watermarked PDFs in `tmp/certificate-samples`. Samples do not create certificates or send email.

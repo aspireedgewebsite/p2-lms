@@ -117,6 +117,9 @@ model EmailJob {
   attempts    Int @default(0)
   deliveredAt DateTime?
   createdAt   DateTime @default(now())
+  certificateId String? @unique
+  certificate Certificate? @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  nextAttemptAt DateTime @default(now())
 }
 
 model Tenant {
@@ -260,8 +263,6 @@ model Course {
   modules     CourseModule[]
   directEnrollments DirectEnrollment[]
   directOrders CourseOrder[]
-  certificateTemplateId String?
-  certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: Restrict)
   certificates Certificate[]
   lessons Lesson[]
   quizzes Quiz[]
@@ -447,6 +448,7 @@ model DirectEnrollment {
   user        User @relation(fields: [userId], references: [id], onDelete: Restrict)
   course      Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
   progress    LessonProgress[]
+  certificateRequest CertificateRequest?
   @@unique([userId, courseId])
   @@index([courseId, status])
 }
@@ -563,24 +565,10 @@ model AssignmentReview {
   submission AssignmentSubmission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
 }
 
-model CertificateTemplate {
-  id String @id @default(uuid())
-  name String
-  brandName String
-  signatory String
-  accentColor String @default("#3456dc")
-  requireAllLessons Boolean @default(true)
-  requireQuizzes Boolean @default(true)
-  requireAssignments Boolean @default(true)
-  assignmentPassPercent Int @default(70)
-  createdAt DateTime @default(now())
-  courses Course[]
-}
-
 model Certificate {
   id String @id @default(uuid())
   userId String
-  courseId String
+  courseId String?
   snapshot Json
   issuedById String
   issuedAt DateTime @default(now())
@@ -589,6 +577,15 @@ model Certificate {
   revokedById String?
   revokeReason String?
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
-  course Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  course Course? @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  emailJob EmailJob?
   @@unique([userId, courseId])
+}
+
+model CertificateRequest {
+  enrollmentId String @id
+  requestedAt DateTime @default(now())
+  reviewedAt DateTime?
+  rejectionReason String?
+  enrollment DirectEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
 }

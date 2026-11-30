@@ -7,7 +7,7 @@ try {
   if (process.env.NODE_ENV === 'production') throw new Error('Local email delivery is disabled in production.');
   const folder = resolve('.local-mail');
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  const jobs = await db.emailJob.findMany({ where: { deliveredAt: null, attempts: { lt: 5 } }, take: 50, orderBy: { createdAt: 'asc' } });
+  const jobs = await db.emailJob.findMany({ where: { certificateId: null, deliveredAt: null, attempts: { lt: 5 } }, take: 50, orderBy: { createdAt: 'asc' } });
   let delivered = 0;
   for (const job of jobs) {
     try {

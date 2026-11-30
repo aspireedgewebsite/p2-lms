@@ -45,6 +45,7 @@ function LearningCard({ course }: { course: StudentCourse }) {
         <PlayCircle size={18} aria-hidden="true"/>
         {complete ? 'Review course' : course.completedLessons ? 'Continue course' : 'Open course'}
       </Link> : <p className="learning-access-note"><LockKeyhole size={16} aria-hidden="true"/> Your progress is saved.</p>}
+      {complete && active && <Link className="academy-small-button" to="/student/certificates">View certificate options</Link>}
     </div>
   </article>;
 }

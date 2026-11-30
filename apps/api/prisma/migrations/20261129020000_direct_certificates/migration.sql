@@ -1,0 +1,1 @@
+ALTER TABLE "Certificate" ALTER COLUMN "courseId" DROP NOT NULL;
