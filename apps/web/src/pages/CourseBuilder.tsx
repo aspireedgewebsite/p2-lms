@@ -1,3 +1,4 @@
+import { CourseVideo } from '../components/CourseVideo';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Alert, PageTitle, Skeleton, UploadProgress } from '../components/UI';
@@ -140,7 +141,7 @@ export function AdminCourseBuilder() {
             </div>
             {lesson.contentUrl && <details>
               <summary>{lesson.kind === 'VIDEO' ? 'View video' : 'View lesson file'}</summary>
-              {lesson.kind === 'VIDEO' && <video controls preload="none" src={lesson.contentUrl} style={{ width: '100%', maxWidth: 680 }}/>}
+              {lesson.kind === 'VIDEO' && <CourseVideo preload="none" url={lesson.contentUrl} style={{ width: '100%', maxWidth: 680 }}/>}
               <p><a href={lesson.contentUrl} target="_blank" rel="noreferrer">Open file</a></p>
             </details>}
             </div>

@@ -14,13 +14,21 @@ import accountRoutes from './routes/account.js';
 import academyRoutes from './routes/academy.js';
 import { loadSession, requireCsrf } from './middleware/auth.js';
 import { errorHandler, HttpError } from './lib/http.js';
+import { storageEndpoint } from './lib/b2-storage.js';
 
 export const app = express();
 if (process.env.NODE_ENV === 'production') {
   app.set('trust proxy', 1);
 }
 app.disable('x-powered-by');
-app.use(helmet());
+const mediaOrigin = storageEndpoint();
+app.use(helmet(mediaOrigin ? {
+  contentSecurityPolicy: { directives: {
+    connectSrc: ["'self'", mediaOrigin],
+    mediaSrc: ["'self'", mediaOrigin],
+    imgSrc: ["'self'", 'data:', mediaOrigin],
+  } },
+} : undefined));
 const webOrigin = process.env.WEB_ORIGIN || 'http://localhost:5173';
 app.use(cors({ origin: webOrigin, credentials: true }));
 app.post('/api/v1/payments/razorpay/webhook', express.raw({ type: 'application/json', limit: '256kb' }), razorpayWebhook);

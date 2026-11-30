@@ -1,0 +1,11 @@
+{
+  "CORSRules": [
+    {
+      "AllowedOrigins": ["https://lms.aspireedgegroup.com"],
+      "AllowedMethods": ["PUT", "GET", "HEAD"],
+      "AllowedHeaders": ["content-type", "range"],
+      "ExposeHeaders": ["ETag", "Accept-Ranges", "Content-Range", "Content-Length"],
+      "MaxAgeSeconds": 3600
+    }
+  ]
+}
