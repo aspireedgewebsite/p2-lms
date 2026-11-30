@@ -13,6 +13,7 @@ import { requireAuth, requirePlatform, requireStudent } from '../middleware/auth
 
 const router = Router();
 const id = z.string().uuid();
+const receivedAmount = z.number().int().positive().max(100000000);
 const courseInput = z.object({
   title: z.string().trim().min(3).max(180),
   instructor: z.string().trim().max(120).optional().nullable(),
@@ -495,7 +496,7 @@ router.get('/admin/orders', asyncRoute(async (req, res) => {
 router.post('/admin/orders/:id/approve', asyncRoute(async (req, res) => {
   const orderId = id.parse(req.params.id);
   const { amountPaise, note } = z.object({
-    amountPaise: z.number().int().positive().max(100000000),
+    amountPaise: receivedAmount,
     note: z.string().trim().max(1000).optional(),
   }).parse(req.body);
   const adminId = req.auth!.userId;
@@ -532,6 +533,29 @@ router.post('/admin/orders/:id/reject', asyncRoute(async (req, res) => {
     return { id: orderId, status: 'CANCELLED' };
   });
   res.json({ data: result });
+}));
+router.patch('/admin/orders/:id/received-amount', asyncRoute(async (req, res) => {
+  const orderId = id.parse(req.params.id);
+  const { amountPaise, reason } = z.object({
+    amountPaise: receivedAmount,
+    reason: z.string().trim().min(3).max(500),
+  }).strict().parse(req.body);
+  const order = await prisma.$transaction(async tx => {
+    const current = await tx.courseOrder.findFirst({ where: { id: orderId, course: { tenantId: null } } });
+    if (!current) fail(404, 'ORDER_NOT_FOUND', 'Order not found.');
+    if (current.paymentMethod === 'RAZORPAY' || current.razorpayOrderId || current.razorpayPaymentId) {
+      fail(409, 'ONLINE_ORDER', 'Razorpay amounts are managed by Razorpay.');
+    }
+    if (current.status !== 'PAID') fail(409, 'ORDER_NOT_PAID', 'Approve the offline payment before editing its received amount.');
+    if (current.amountPaise === amountPaise) return current;
+    const updated = await tx.courseOrder.update({ where: { id: orderId }, data: { amountPaise } });
+    await tx.auditLog.create({ data: {
+      actorId: req.auth!.userId, action: 'OFFLINE_ORDER_AMOUNT_UPDATED', entityType: 'CourseOrder', entityId: orderId,
+      metadata: { previousAmountPaise: current.amountPaise, receivedAmountPaise: amountPaise, reason },
+    } });
+    return updated;
+  }, { isolationLevel: 'Serializable' });
+  res.json({ data: order });
 }));
 router.post('/admin/enrollments', asyncRoute(async (req, res) => {
   const input = grantInput.parse(req.body);

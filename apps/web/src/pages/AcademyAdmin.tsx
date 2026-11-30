@@ -12,7 +12,9 @@ type TrackStats = { track: CourseTrack; courses: number; published: number; draf
 type Dashboard = {tracks: TrackStats[];students:number;courses:number;publishedCourses:number;activeEnrollments:number;manualEnrollments:number;pendingOrders:number;recordedRevenuePaise:number;recordedPayments:number;razorpayRevenuePaise:number;offlineRevenuePaise:number};
 type Student = {id:string;userId:string;studentCode:string;name:string;email:string;phone:string|null;gender:StudentGender|null;emailVerified:boolean;status:'ACTIVE'|'DISABLED'|'ARCHIVED';enrolledCourses:{id:string;title:string;status:string;expiresAt:string|null;source:string;completed:number;total:number;progressPercent:number}[]};
 type AdminCourse = Course & {_count?:{lessons:number;directEnrollments:number}};
-type Order = {id:string;amountPaise:number;status:'PENDING'|'PAID'|'CANCELLED';paymentMethod:string|null;paymentReference:string|null;createdAt:string;course:{title:string};user:{name:string;email:string;directStudent:{studentCode:string}|null}};
+type Order = {id:string;amountPaise:number;status:'PENDING'|'PAID'|'CANCELLED';paymentMethod:string|null;paymentReference:string|null;razorpayOrderId:string|null;razorpayPaymentId:string|null;createdAt:string;course:{title:string};user:{name:string;email:string;directStudent:{studentCode:string}|null}};
+
+const isOfflineOrder = (order: Order) => order.paymentMethod !== 'RAZORPAY' && !order.razorpayOrderId && !order.razorpayPaymentId;
 const indiaMonth = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' });
 
 export function AdminDashboard() {
@@ -401,20 +403,23 @@ export function AdminOrders() {
  }, [status]);
  useEffect(() => { void load(); }, [load]);
 
- async function approve(event: FormEvent<HTMLFormElement>) {
+ async function saveReceivedAmount(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
   if (!review || busy) return;
   const fields = new FormData(event.currentTarget);
   const amountPaise = Math.round(Number(fields.get('amount')) * 100);
+  const editingAmount = review.status === 'PAID';
   setBusy(true);
   setError('');
   setNotice('');
   try {
-   await api(`/academy/admin/orders/${review.id}/approve`, {
-    method: 'POST', body: JSON.stringify({ amountPaise, note: 'Payment independently verified by administrator' }),
+   await api(`/academy/admin/orders/${review.id}/${editingAmount ? 'received-amount' : 'approve'}`, {
+    method: editingAmount ? 'PATCH' : 'POST',
+    body: JSON.stringify(editingAmount ? { amountPaise, reason: fields.get('reason') }
+     : { amountPaise, note: 'Payment independently verified by administrator' }),
    });
    setReview(null);
-   setNotice(`Recorded ${inr(amountPaise)} and granted course access.`);
+   setNotice(editingAmount ? `Received amount updated to ${inr(amountPaise)}.` : `Recorded ${inr(amountPaise)} and granted course access.`);
    await load();
   } catch (err) { setError(messageFromError(err)); }
   finally { setBusy(false); }
@@ -448,21 +453,24 @@ export function AdminOrders() {
      <td>{inr(order.amountPaise)}</td>
      <td>{order.paymentMethod || '—'}<div className="academy-small">{order.paymentReference || ''}</div></td>
      <td><Badge variant={order.status === 'PAID' ? 'green' : order.status === 'PENDING' ? 'amber' : 'red'}>{order.status}</Badge></td>
-     <td>{order.status === 'PENDING' && order.paymentMethod !== 'RAZORPAY' ? <div className="academy-actions">
+     <td>{order.status === 'PENDING' && isOfflineOrder(order) ? <div className="academy-actions">
       <button className="academy-small-button" onClick={() => { setError(''); setReview(order); }}>Verify &amp; grant</button>
       <button className="academy-small-button academy-danger" onClick={() => void reject(order)}>Reject</button>
-     </div> : '—'}</td>
+     </div> : order.status === 'PAID' && isOfflineOrder(order) ?
+      <button className="academy-small-button" onClick={() => { setError(''); setReview(order); }}>Edit received amount</button> : '—'}</td>
     </tr>)}</tbody>
    </table></div>
    {!orders.length && <EmptyState title="No payment records" subtitle="Student requests and manually recorded payments will appear here."/>}
   </div>
-  {review && <Modal title="Verify offline payment" close={() => { if (!busy) { setReview(null); setError(''); } }}>
-   <form className="auth-form" onSubmit={event => void approve(event)}>
+  {review && <Modal title={review.status === 'PAID' ? 'Edit received amount' : 'Verify offline payment'} close={() => { if (!busy) { setReview(null); setError(''); } }}>
+   <form className="auth-form" onSubmit={event => void saveReceivedAmount(event)}>
     <p><strong>{review.user.name}</strong> · {review.course.title}</p>
-    <p>Requested amount {inr(review.amountPaise)}</p>
+    <p>{review.status === 'PAID' ? 'Previously recorded' : 'Requested amount'} {inr(review.amountPaise)}</p>
     {error && <Alert message={error}/>}
-    <label>Actual amount received (₹)<input name="amount" type="number" min="0.01" max="1000000" step="0.01" required disabled={busy}/></label>
-    <button className="primary-button" disabled={busy}>{busy ? 'Approving…' : 'Approve payment and grant access'}</button>
+    <label>Actual amount received (₹)<input name="amount" type="number" min="0.01" max="1000000" step="0.01" required disabled={busy}
+     defaultValue={review.status === 'PAID' ? (review.amountPaise / 100).toFixed(2) : undefined}/></label>
+    {review.status === 'PAID' && <label>Reason for correction<input name="reason" required minLength={3} maxLength={500} disabled={busy}/></label>}
+    <button className="primary-button" disabled={busy}>{busy ? 'Saving…' : review.status === 'PAID' ? 'Save received amount' : 'Approve payment and grant access'}</button>
    </form>
   </Modal>}
  </>;
