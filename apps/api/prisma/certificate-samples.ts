@@ -35,6 +35,6 @@ const samples = [
 await mkdir(target, { recursive: true });
 for (const { file, track, student, course, id } of samples) {
   const snapshot = buildCertificateSnapshot(student, course, track, period);
-  const pdf = await renderCertificate({ id, snapshot, issuedAt, revokedAt: null }, true);
+  const pdf = await renderCertificate({ id, snapshot, issuedAt, revokedAt: null }, { sample: true });
   await writeFile(resolve(target, file + '.pdf'), pdf);
 }

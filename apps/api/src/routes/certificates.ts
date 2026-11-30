@@ -293,20 +293,22 @@ router.get('/:id/pdf', pdfRateLimit, asyncRoute(async (req, res) => {
     where: { id: id.parse(req.params.id) }, include: { course: { select: { track: true, durationHours: true } } },
   });
   if (!record) fail(404, 'CERTIFICATE_NOT_FOUND', 'Certificate not found.');
-  if (req.auth!.userId !== record.userId && (req.auth!.platformRole !== 'SUPER_ADMIN' || req.auth!.tenantId)) fail(403, 'FORBIDDEN', 'Certificate download is restricted to the student and administrator.');
-  if (record.revokedAt) fail(409, 'CERTIFICATE_REVOKED', 'This certificate has been revoked.');
+  const isAdmin = req.auth!.platformRole === 'SUPER_ADMIN' && !req.auth!.tenantId;
+  if (req.auth!.userId !== record.userId && !isAdmin) fail(403, 'FORBIDDEN', 'Certificate download is restricted to the student and administrator.');
+  if (record.revokedAt && !isAdmin) fail(409, 'CERTIFICATE_REVOKED', 'This certificate has been revoked.');
   if (activePdfRenders >= 4) fail(503, 'CERTIFICATE_PDF_BUSY', 'Certificate generation is busy. Please try again shortly.');
   activePdfRenders++;
   let pdf;
   try {
-    pdf = await renderCertificate(record);
+    pdf = await renderCertificate(record, { allowRevoked: isAdmin });
   } finally {
     activePdfRenders--;
   }
   const disposition = req.query.preview === '1' ? 'inline' : 'attachment';
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `${disposition}; filename="aspireedge-certificate-${record.id}.pdf"`);
+  const filename = `aspireedge-certificate-${record.revokedAt ? 'revoked-' : ''}${record.id}.pdf`;
+  res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
   res.send(pdf);
 }));
 export default router;

@@ -86,8 +86,8 @@ const printDate = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'sho
 export async function renderCertificate(record: {
   id: string; courseId?: string | null; snapshot: unknown; issuedAt: Date; revokedAt: Date | null;
   course?: { track: CourseTrack; durationHours: number | null } | null;
-}, sample = false) {
-  if (record.revokedAt) fail(409, 'CERTIFICATE_REVOKED', 'This certificate has been revoked.');
+}, { sample = false, allowRevoked = false } = {}) {
+  if (record.revokedAt && !allowRevoked) fail(409, 'CERTIFICATE_REVOKED', 'This certificate has been revoked.');
   const data = certificateSnapshot.parse(record.snapshot);
   if (!process.env.CERTIFICATE_FONT_PATH && /[^\x20-\x7E]/.test([data.studentName, data.courseTitle].join(''))) {
     fail(503, 'CERTIFICATE_FONT_REQUIRED', 'Configure a certificate font supporting these characters before downloading.');
@@ -116,6 +116,6 @@ export async function renderCertificate(record: {
     track: track ? trackLabels[track] : 'Course program', professional: track === 'PROFESSIONAL_MASTERY',
     courseDates, duration, issueDate: printDate.format(new Date(data.issueDate ?? certificateDate.format(record.issuedAt))),
     id: record.id, verifyUrl: `${verificationOrigin}/verify-certificate/${record.id}`,
-    issuedAt: record.issuedAt, direct: record.courseId === null, sample,
+    issuedAt: record.issuedAt, direct: record.courseId === null, sample, revoked: Boolean(record.revokedAt),
   });
 }

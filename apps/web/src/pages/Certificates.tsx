@@ -21,7 +21,7 @@ type StudentApplications = {
   courses: { id: string; title: string; track: CourseTrack; reasons: string[]; request: { reviewedAt: string | null; rejectionReason: string | null } | null }[];
   certificates: ListedCertificate[];
 };
-function CertificateLinks({ certificate }: { certificate: Certificate }) {
+function CertificateLinks({ certificate, allowRevoked = false }: { certificate: Certificate; allowRevoked?: boolean }) {
   const [copyStatus, setCopyStatus] = useState('');
   const verifyPath = `/verify-certificate/${certificate.id}`;
   const pdfUrl = `${API_URL}/certificates/${certificate.id}/pdf`;
@@ -36,9 +36,9 @@ function CertificateLinks({ certificate }: { certificate: Certificate }) {
   return <div className="academy-actions">
     <Link to={verifyPath}>Verify certificate</Link>
     <button type="button" className="academy-small-button" onClick={() => void copyLink()}>Copy verification link</button>
-    {!certificate.revokedAt && <>
-      <a href={`${pdfUrl}?preview=1`} target="_blank" rel="noopener">Preview / print PDF</a>
-      <a href={pdfUrl}>Download PDF</a>
+    {(!certificate.revokedAt || allowRevoked) && <>
+      <a href={`${pdfUrl}?preview=1`} target="_blank" rel="noopener">{certificate.revokedAt ? 'Preview revoked PDF' : 'Preview / print PDF'}</a>
+      <a href={pdfUrl}>{certificate.revokedAt ? 'Download revoked PDF' : 'Download PDF'}</a>
     </>}
     {copyStatus && <span role="status">{copyStatus}</span>}
   </div>;
@@ -161,7 +161,7 @@ function IssuedCertificates({ revision, busy, onRevoke, onSaveDates }: {
             <div className="academy-wide"><button className="primary-button" disabled={busy}>Save dates</button></div>
           </form>
         </details>}
-        <CertificateLinks certificate={certificate}/>
+        <CertificateLinks certificate={certificate} allowRevoked/>
         {!certificate.revokedAt && <details>
           <summary>Revoke certificate</summary>
           <form className="auth-form" onSubmit={event => {

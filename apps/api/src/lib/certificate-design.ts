@@ -30,6 +30,7 @@ export type CertificateDesign = {
   issuedAt: Date;
   direct: boolean;
   sample?: boolean;
+  revoked?: boolean;
 };
 
 function brandingAsset(name: string) {
@@ -291,9 +292,9 @@ export function renderCertificateDesign(data: CertificateDesign) {
   doc.fill('#000000');
   doc.roundedRect(1036, 971, 197, 38, 19).fill(blue);
   text('Scan to Verify', 1042, 978, 185, 23, { font: bold, align: 'center', color: '#ffffff' });
-  if (data.sample) {
+  if (data.sample || data.revoked) {
     doc.save().rotate(-22, { origin: [width / 2, height / 2] }).opacity(.25);
-    centered('SAMPLE - NOT VALID FOR VERIFICATION', 480, 58, bold, '#8e0d20', 1200);
+    centered(data.revoked ? 'REVOKED - NOT VALID' : 'SAMPLE - NOT VALID FOR VERIFICATION', 480, data.revoked ? 92 : 58, bold, '#8e0d20', 1200);
     doc.restore();
   }
   doc.end();
