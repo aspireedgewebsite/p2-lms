@@ -353,14 +353,25 @@ router.delete('/admin/courses/:id/permanent', asyncRoute(async (req, res) => {
     });
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Course not found.');
     const { batches, directEnrollments, directOrders, certificates } = course._count;
-    const hasHistory = batches || directEnrollments || directOrders || certificates
-      || await tx.quiz.findFirst({
+    const [quizActivity, assignmentActivity] = await Promise.all([
+      tx.quiz.findFirst({
         where: { courseId, OR: [{ attempts: { some: {} } }, { studentAssignments: { some: {} } }] }, select: { id: true },
-      })
-      || await tx.assignment.findFirst({
+      }),
+      tx.assignment.findFirst({
         where: { courseId, submissions: { some: {} } }, select: { id: true },
-      });
-    if (hasHistory) fail(409, 'COURSE_HAS_HISTORY', 'This course has linked records. Archive it to preserve student, payment, or certificate history.');
+      }),
+    ]);
+    const linkedRecords = [
+      ...(batches ? ['batches'] : []),
+      ...(directEnrollments ? ['student enrollments'] : []),
+      ...(directOrders ? ['payment orders'] : []),
+      ...(certificates ? ['issued certificates'] : []),
+      ...(quizActivity ? ['quiz assignments or attempts'] : []),
+      ...(assignmentActivity ? ['assignment submissions'] : []),
+    ];
+    if (linkedRecords.length) {
+      fail(409, 'COURSE_HAS_HISTORY', `Archive this course to preserve its ${linkedRecords.join(', ')}.`);
+    }
 
     await tx.lesson.deleteMany({ where: { courseId } });
     await tx.courseModule.deleteMany({ where: { courseId } });
