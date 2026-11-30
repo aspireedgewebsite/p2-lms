@@ -95,7 +95,12 @@ export async function renderCertificate(record: {
   const origin = new URL(data.verificationOrigin);
   let verificationOrigin = origin.origin;
   if (process.env.NODE_ENV === 'production' && (origin.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname))) {
-    const configured = new URL(process.env.WEB_ORIGIN || 'http://localhost');
+    let configured: URL;
+    try {
+      configured = new URL(process.env.WEB_ORIGIN || 'http://localhost');
+    } catch {
+      fail(503, 'CERTIFICATE_VERIFICATION_ORIGIN_REQUIRED', 'Configure the public HTTPS website origin before generating certificates.');
+    }
     if (configured.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(configured.hostname)) {
       fail(503, 'CERTIFICATE_VERIFICATION_ORIGIN_REQUIRED', 'Configure the public HTTPS website origin before generating certificates.');
     }

@@ -134,7 +134,22 @@ function icon(doc: PDFKit.PDFDocument, kind: number, x: number, y: number) {
 export function renderCertificateDesign(data: CertificateDesign) {
   const configuredStamp = process.env.CERTIFICATE_SIGNATURE_STAMP_PATH;
   const stamp = configuredStamp || resolve('.local-storage/certificate-branding/director-signature-stamp.png');
-  const stampImage = existsSync(stamp) ? readFileSync(stamp) : undefined;
+  let stampImage: Buffer | undefined;
+  try {
+    if (existsSync(stamp)) {
+      const file = readFileSync(stamp);
+      if (stamp.endsWith('.b64')) {
+        const encoded = file.toString('utf8').replace(/\s+/g, '');
+        if (encoded && encoded.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+          stampImage = Buffer.from(encoded, 'base64');
+        }
+      } else {
+        stampImage = file;
+      }
+    }
+  } catch {
+    fail(503, 'CERTIFICATE_SIGNATURE_STAMP_REQUIRED', 'The authorized certificate signature and stamp are unreadable.');
+  }
   if (!stampImage && (configuredStamp || process.env.NODE_ENV === 'production')) {
     fail(503, 'CERTIFICATE_SIGNATURE_STAMP_REQUIRED', 'The authorized certificate signature and stamp are unavailable.');
   }
@@ -186,6 +201,11 @@ export function renderCertificateDesign(data: CertificateDesign) {
   const configuredFont = process.env.CERTIFICATE_FONT_PATH;
   const nameFont = configuredFont && /[^\x20-\x7e]/.test(data.studentName) ? configuredFont : serif;
   const courseFont = configuredFont && /[^\x20-\x7e]/.test(data.courseTitle) ? configuredFont : bold;
+  if (configuredFont && (nameFont === configuredFont || courseFont === configuredFont)) {
+    try { doc.font(configuredFont); } catch {
+      fail(503, 'CERTIFICATE_FONT_UNAVAILABLE', 'The configured certificate font is unreadable or invalid.');
+    }
+  }
   const nameSpace = 1120;
   const name = data.studentName.replace(/\s+/g, ' ').trim();
   doc.font(nameFont).fontSize(84);
@@ -244,10 +264,14 @@ export function renderCertificateDesign(data: CertificateDesign) {
   if (stampImage) {
     const isOriginalCanvas = stampImage.length >= 24 && stampImage.toString('ascii', 1, 4) === 'PNG'
       && stampImage.readUInt32BE(16) === 547 && stampImage.readUInt32BE(20) === 456;
-    if (isOriginalCanvas) {
-      imageCrop(doc, stampImage, 244, 797, 132, { left: 130, top: 46, width: 329, height: 302, originalWidth: 547 });
-    } else {
-      doc.image(stampImage, 165, 797, { fit: [290, 122], align: 'center', valign: 'bottom' });
+    try {
+      if (isOriginalCanvas) {
+        imageCrop(doc, stampImage, 244, 797, 132, { left: 130, top: 46, width: 329, height: 302, originalWidth: 547 });
+      } else {
+        doc.image(stampImage, 165, 797, { fit: [290, 122], align: 'center', valign: 'bottom' });
+      }
+    } catch {
+      fail(503, 'CERTIFICATE_SIGNATURE_STAMP_REQUIRED', 'The authorized certificate signature and stamp are invalid.');
     }
   }
   doc.path('M165 921 H455').lineWidth(2.7).stroke(gold);

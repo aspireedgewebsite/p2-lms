@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
+import { safeErrorDetails } from './safe-error-log.js';
 
 export class HttpError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
@@ -55,6 +56,6 @@ export const errorHandler = (error: unknown, _req: Request, res: Response, _next
   }
   // Never leak SQL, stack traces or credentials to the client.
   // ORM messages can include submitted credentials or recovery tokens.
-  console.error('[ERROR]', error instanceof Error ? error.name : 'Unknown server error');
+  console.error('[ERROR]', safeErrorDetails(error));
   res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected server error occurred.' } });
 };

@@ -23,7 +23,12 @@ export async function sendResendEmail(
       body: JSON.stringify({ ...message, to: [message.to], from: config.from }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) return { ok: false as const, providerStatus: response.status, code: 'RESEND_REJECTED' };
+    if (!response.ok) {
+      const body: unknown = response.status === 409 ? await response.json().catch(() => null) : null;
+      const idempotencyConflict = typeof body === 'object' && body !== null
+        && 'name' in body && body.name === 'invalid_idempotent_request';
+      return { ok: false as const, providerStatus: response.status, code: idempotencyConflict ? 'RESEND_IDEMPOTENCY_CONFLICT' : 'RESEND_REJECTED' };
+    }
     const result = responseSchema.safeParse(await response.json());
     if (!result.success) return { ok: false as const, code: 'RESEND_INVALID_RESPONSE' };
     return { ok: true as const, id: result.data.id };
