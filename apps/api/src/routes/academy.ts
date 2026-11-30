@@ -190,15 +190,37 @@ router.post('/student/orders', requireStudent, asyncRoute(async (req, res) => {
 
 router.use('/admin', requirePlatform);
 router.use('/admin', analyticsRoutes);
-router.get('/admin/dashboard', asyncRoute(async (_req, res) => {
+router.get('/admin/dashboard', asyncRoute(async (req, res) => {
+  const month = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM.').optional().parse(req.query.month);
+  const [year, monthNumber] = month?.split('-').map(Number) ?? [];
+  const indiaOffsetMs = 330 * 60_000;
+  const range = year && monthNumber ? {
+    gte: new Date(Date.UTC(year, monthNumber - 1, 1) - indiaOffsetMs),
+    lt: new Date(Date.UTC(year, monthNumber, 1) - indiaOffsetMs),
+  } : undefined;
+  const created = range ? { createdAt: range } : {};
+  const now = new Date();
+  const academyCourses = { tenantId: null, ...created };
+  const activeAccess = {
+    status: 'ACTIVE' as const, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    course: { tenantId: null }, ...created,
+  };
   const [students, courses, publishedCourses, activeEnrollments, manualEnrollments, pendingOrders, paidOrders, trackCounts] = await Promise.all([
-    prisma.studentAccount.count({ where: { status: { not: 'ARCHIVED' } } }), prisma.course.count({ where: { tenantId: null } }),
-    prisma.course.count({ where: { tenantId: null, status: 'PUBLISHED' } }),
-    prisma.directEnrollment.count({ where: { status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }], course: { tenantId: null } } }),
-    prisma.directEnrollment.count({ where: { status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }], source: 'MANUAL_PAYMENT', course: { tenantId: null } } }),
-    prisma.courseOrder.count({ where: { status: 'PENDING', course: { tenantId: null } } }),
-    prisma.courseOrder.aggregate({ where: { status: 'PAID', course: { tenantId: null } }, _sum: { amountPaise: true }, _count: true }),
-    prisma.course.groupBy({ by: ['track', 'status'], where: { tenantId: null }, _count: true }),
+    prisma.studentAccount.count({ where: { status: { not: 'ARCHIVED' }, ...created } }),
+    prisma.course.count({ where: academyCourses }),
+    prisma.course.count({ where: { ...academyCourses, status: 'PUBLISHED' } }),
+    prisma.directEnrollment.count({ where: activeAccess }),
+    prisma.directEnrollment.count({ where: { ...activeAccess, source: 'MANUAL_PAYMENT' } }),
+    prisma.courseOrder.count({ where: { status: 'PENDING', course: { tenantId: null }, ...created } }),
+    prisma.courseOrder.groupBy({
+      by: ['paymentMethod'],
+      where: {
+        status: 'PAID', course: { tenantId: null },
+        ...(range && { OR: [{ verifiedAt: range }, { verifiedAt: null, createdAt: range }] }),
+      },
+      _sum: { amountPaise: true }, _count: true,
+    }),
+    prisma.course.groupBy({ by: ['track', 'status'], where: academyCourses, _count: true }),
   ]);
   const tracks = Object.values(CourseTrack).map(track => {
     const records = trackCounts.filter(row => row.track === track);
@@ -206,8 +228,11 @@ router.get('/admin/dashboard', asyncRoute(async (_req, res) => {
     return { track, courses: records.reduce((total, row) => total + row._count, 0),
       published: count('PUBLISHED'), draft: count('DRAFT'), archived: count('ARCHIVED') };
   });
+  const recordedRevenuePaise = paidOrders.reduce((sum, row) => sum + (row._sum.amountPaise ?? 0), 0);
+  const razorpayRevenuePaise = paidOrders.find(row => row.paymentMethod === 'RAZORPAY')?._sum.amountPaise ?? 0;
   res.json({ data: { students, courses, publishedCourses, activeEnrollments, manualEnrollments, pendingOrders,
-    recordedRevenuePaise: paidOrders._sum.amountPaise || 0, recordedPayments: paidOrders._count, tracks } });
+    recordedRevenuePaise, razorpayRevenuePaise, offlineRevenuePaise: recordedRevenuePaise - razorpayRevenuePaise,
+    recordedPayments: paidOrders.reduce((sum, row) => sum + row._count, 0), tracks } });
 }));
 router.get('/admin/students', asyncRoute(async (req, res) => {
   const { page, pageSize, skip, q } = pageInput(req.query);
@@ -469,7 +494,10 @@ router.get('/admin/orders', asyncRoute(async (req, res) => {
 }));
 router.post('/admin/orders/:id/approve', asyncRoute(async (req, res) => {
   const orderId = id.parse(req.params.id);
-  const note = z.object({ note: z.string().trim().max(1000).optional() }).parse(req.body);
+  const { amountPaise, note } = z.object({
+    amountPaise: z.number().int().positive().max(100000000),
+    note: z.string().trim().max(1000).optional(),
+  }).parse(req.body);
   const adminId = req.auth!.userId;
   const order = await prisma.$transaction(async tx => {
     const order = await tx.courseOrder.findFirst({ where: { id: orderId, course: { tenantId: null } } });
@@ -478,14 +506,17 @@ router.post('/admin/orders/:id/approve', asyncRoute(async (req, res) => {
     if (order.status !== 'PENDING') fail(409, 'ORDER_NOT_PENDING', 'Order was already processed.');
     const current = await tx.directEnrollment.findUnique({ where: { userId_courseId: { userId: order.userId, courseId: order.courseId } } });
     if (current && enrollmentActive(current)) fail(409, 'ALREADY_ENROLLED', 'Student already has course access. Resolve the payment request separately.');
-    const claimed = await tx.courseOrder.updateMany({ where: { id: orderId, status: 'PENDING' }, data: { status: 'PAID', verifiedAt: new Date(), verifiedById: adminId, note: note.note } });
+    const verifiedAt = new Date();
+    const approval = { status: 'PAID' as const, amountPaise, verifiedAt, verifiedById: adminId, note };
+    const claimed = await tx.courseOrder.updateMany({ where: { id: orderId, status: 'PENDING' }, data: approval });
     if (claimed.count !== 1) fail(409, 'ORDER_CHANGED', 'Order already processed.');
     await tx.directEnrollment.upsert({ where: { userId_courseId: { userId: order.userId, courseId: order.courseId } },
       create: { userId: order.userId, courseId: order.courseId, source: 'MANUAL_PAYMENT', status: 'ACTIVE', grantedById: adminId, note: `Verified offline order ${orderId}` },
       update: { expiresAt: null, status: 'ACTIVE', source: 'MANUAL_PAYMENT', grantedById: adminId, revokedAt: null, note: `Verified offline order ${orderId}` } });
-    await tx.auditLog.create({ data: { actorId: adminId, action: 'ORDER_MANUAL_VERIFY', entityType: 'CourseOrder', entityId: orderId, metadata: { courseId: order.courseId, userId: order.userId } } });
-    return { ...order, status: 'PAID' };
-  });
+    await tx.auditLog.create({ data: { actorId: adminId, action: 'ORDER_MANUAL_VERIFY', entityType: 'CourseOrder', entityId: orderId,
+      metadata: { courseId: order.courseId, userId: order.userId, requestedAmountPaise: order.amountPaise, receivedAmountPaise: amountPaise } } });
+    return { ...order, ...approval, note: note ?? order.note };
+  }, { isolationLevel: 'Serializable' });
   res.json({ data: order });
 }));
 router.post('/admin/orders/:id/reject', asyncRoute(async (req, res) => {

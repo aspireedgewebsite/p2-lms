@@ -4,16 +4,62 @@ import { StudentGenderField, type StudentGender } from '../components/StudentGen
 import { FormEvent, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, GraduationCap, IndianRupee, Plus, ShoppingBag, X, UserRoundCheck, ArrowRight, LockKeyhole } from 'lucide-react';
-import { Alert, Badge, EmptyState, PageTitle, Skeleton, StatCard, UploadProgress } from '../components/UI';
+import { Alert, Badge, EmptyState, Modal, PageTitle, Skeleton, StatCard, UploadProgress } from '../components/UI';
 import { api, messageFromError, type ApiList, type ApiOne } from '../lib/api';
 import { inr, type Course } from './Public';
 
 type TrackStats = { track: CourseTrack; courses: number; published: number; draft: number; archived: number };
-type Dashboard = {tracks: TrackStats[];students:number;courses:number;publishedCourses:number;activeEnrollments:number;manualEnrollments:number;pendingOrders:number;recordedRevenuePaise:number;recordedPayments:number};
+type Dashboard = {tracks: TrackStats[];students:number;courses:number;publishedCourses:number;activeEnrollments:number;manualEnrollments:number;pendingOrders:number;recordedRevenuePaise:number;recordedPayments:number;razorpayRevenuePaise:number;offlineRevenuePaise:number};
 type Student = {id:string;userId:string;studentCode:string;name:string;email:string;phone:string|null;gender:StudentGender|null;emailVerified:boolean;status:'ACTIVE'|'DISABLED'|'ARCHIVED';enrolledCourses:{id:string;title:string;status:string;expiresAt:string|null;source:string;completed:number;total:number;progressPercent:number}[]};
 type AdminCourse = Course & {_count?:{lessons:number;directEnrollments:number}};
 type Order = {id:string;amountPaise:number;status:'PENDING'|'PAID'|'CANCELLED';paymentMethod:string|null;paymentReference:string|null;createdAt:string;course:{title:string};user:{name:string;email:string;directStudent:{studentCode:string}|null}};
-export function AdminDashboard(){const [data,setData]=useState<Dashboard|null>(null);const [error,setError]=useState('');useEffect(()=>{api<ApiOne<Dashboard>>('/academy/admin/dashboard').then(r=>setData(r.data)).catch(e=>setError(messageFromError(e)));},[]);return <><PageTitle kicker="ACADEMY OVERVIEW" title="Your academy, at a glance" description="Monitor students, access, payments and learning content."/>{error&&<Alert message={error}/>} {!data?<Skeleton/>:<><div className="stat-grid"><StatCard title="Registered students" value={data.students} icon={<GraduationCap size={22}/>}/><StatCard title="Published courses" value={data.publishedCourses} icon={<BookOpen size={22}/>} tone="aqua"/><StatCard title="Active enrollments" value={data.activeEnrollments} icon={<UserRoundCheck size={22}/>} tone="violet"/><StatCard title="Pending payment requests" value={data.pendingOrders} icon={<ShoppingBag size={22}/>} tone="amber"/><StatCard title="Manually paid enrollments" value={data.manualEnrollments} icon={<LockKeyhole size={22}/>} tone="indigo"/><StatCard title="Recorded payments" value={inr(data.recordedRevenuePaise)} icon={<IndianRupee size={22}/>} tone="aqua"/></div><section className="academy-panel"><h2>Courses by track</h2><TrackCards stats={data.tracks}/></section><div className="academy-quick-links"><Link className="academy-panel" to="/admin/courses"><BookOpen/><strong>Manage courses</strong><p>Create and publish learning content.</p><ArrowRight size={17}/></Link><Link className="academy-panel" to="/admin/access"><UserRoundCheck/><strong>Grant course access</strong><p>Find a student by ID and unlock any course.</p><ArrowRight size={17}/></Link><Link className="academy-panel" to="/admin/students"><GraduationCap/><strong>Manage students</strong><p>Add students, update accounts, and review progress.</p><ArrowRight size={17}/></Link></div></>}</>}
+const indiaMonth = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' });
+
+export function AdminDashboard() {
+ const [month, setMonth] = useState(() => indiaMonth.format(new Date()));
+ const [data, setData] = useState<Dashboard | null>(null);
+ const [error, setError] = useState('');
+ useEffect(() => {
+  const controller = new AbortController();
+  setData(null);
+  setError('');
+  void api<ApiOne<Dashboard>>(`/academy/admin/dashboard${month ? '?month=' + encodeURIComponent(month) : ''}`, { signal: controller.signal })
+   .then(result => { if (!controller.signal.aborted) setData(result.data); })
+   .catch(err => { if (!controller.signal.aborted) setError(messageFromError(err)); });
+  return () => controller.abort();
+ }, [month]);
+
+ return <>
+  <PageTitle kicker="ACADEMY OVERVIEW" title="Your academy, at a glance" description="Monitor students, access, payments and learning content."/>
+  <section className="academy-panel">
+   <div className="academy-actions">
+    <label>Month (India time)<input type="month" value={month} onChange={event => setMonth(event.target.value)}/></label>
+    <button type="button" className="academy-small-button" onClick={() => setMonth(indiaMonth.format(new Date()))}>This month</button>
+    <button type="button" className="academy-small-button" onClick={() => setMonth('')} aria-pressed={!month}>All time</button>
+   </div>
+   {month && <p className="academy-small">Payments count in the month they are confirmed. Students, courses, enrollments, and pending requests are filtered by when they were created. Statuses reflect their current state.</p>}
+  </section>
+  {error && <Alert message={error}/>}
+  {!data && !error && <Skeleton/>}
+  {data && <>
+   <div className="stat-grid">
+    <StatCard title="Registered students" value={data.students} icon={<GraduationCap size={22}/>}/>
+    <StatCard title="Published courses" value={data.publishedCourses} icon={<BookOpen size={22}/>} tone="aqua"/>
+    <StatCard title="Active enrollments" value={data.activeEnrollments} icon={<UserRoundCheck size={22}/>} tone="violet"/>
+    <StatCard title="Pending payment requests" value={data.pendingOrders} icon={<ShoppingBag size={22}/>} tone="amber"/>
+    <StatCard title="Manually paid enrollments" value={data.manualEnrollments} icon={<LockKeyhole size={22}/>} tone="indigo"/>
+    <StatCard title="Recorded payments" value={inr(data.recordedRevenuePaise)} icon={<IndianRupee size={22}/>} tone="aqua"
+     footer={`Razorpay ${inr(data.razorpayRevenuePaise)} · Offline ${inr(data.offlineRevenuePaise)}`}/>
+   </div>
+   <section className="academy-panel"><h2>Courses by track</h2><TrackCards stats={data.tracks}/></section>
+  </>}
+  <div className="academy-quick-links">
+   <Link className="academy-panel" to="/admin/courses"><BookOpen/><strong>Manage courses</strong><p>Create and publish learning content.</p><ArrowRight size={17}/></Link>
+   <Link className="academy-panel" to="/admin/access"><UserRoundCheck/><strong>Grant course access</strong><p>Find a student by ID and unlock any course.</p><ArrowRight size={17}/></Link>
+   <Link className="academy-panel" to="/admin/students"><GraduationCap/><strong>Manage students</strong><p>Add students, update accounts, and review progress.</p><ArrowRight size={17}/></Link>
+  </div>
+ </>;
+}
 function CourseDialog({ title, busy, close, save, children }: {
   title: string;
   busy: boolean;
@@ -341,7 +387,83 @@ export function AdminStudents() {
  {history.length>0&&<section className="academy-panel"><h2>Access history</h2><button onClick={()=>setHistory([])}>Close history</button>{history.map(h=><p key={h.id}>{new Date(h.createdAt).toLocaleString()} · {h.action.replaceAll('_',' ')} · {h.actor}<br/>{h.metadata?.reason||h.metadata?.note}</p>)}</section>}
  </>;
 }
-export function AdminOrders(){const [orders,setOrders]=useState<Order[]>([]);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [status,setStatus]=useState('');const load=useCallback(()=>{api<ApiOne<Order[]>>(`/academy/admin/orders${status?'?status='+status:''}`).then(r=>setOrders(r.data)).catch(e=>setError(messageFromError(e)));},[status]);useEffect(()=>{load()},[load]);
-async function approve(order:Order){if(!window.confirm(`Only approve after verifying receipt of ${inr(order.amountPaise)} from ${order.user.name}. Continue?`))return;try{await api(`/academy/admin/orders/${order.id}/approve`,{method:'POST',body:JSON.stringify({note:'Payment independently verified by administrator'})});setNotice('Payment verified and student access activated.');load()}catch(e){setError(messageFromError(e))}}
-async function reject(order:Order){const reason=window.prompt('Reason for rejecting this request:');if(!reason||reason.trim().length<3)return;try{await api(`/academy/admin/orders/${order.id}/reject`,{method:'POST',body:JSON.stringify({reason})});setNotice('Payment request rejected.');load()}catch(e){setError(messageFromError(e))}}
-return <><PageTitle kicker="PAYMENTS" title="Course payments" description="Track Razorpay purchases and independently verify offline requests."/>{error&&<Alert message={error} onClose={()=>setError('')}/>} {notice&&<Alert message={notice} success/>}<div className="academy-panel"><label>Status filter <select style={{maxWidth:220,marginLeft:12}} value={status} onChange={e=>setStatus(e.target.value)}><option value="">All</option><option value="PENDING">Pending</option><option value="PAID">Paid</option><option value="CANCELLED">Cancelled</option></select></label><div className="academy-table-scroll"><table className="academy-table"><thead><tr><th>Student</th><th>Course</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><strong>{o.user.name}</strong><div className="academy-small">{o.user.directStudent?.studentCode||o.user.email}</div></td><td>{o.course.title}</td><td>{inr(o.amountPaise)}</td><td>{o.paymentMethod||'—'}<div className="academy-small">{o.paymentReference||''}</div></td><td><Badge variant={o.status==='PAID'?'green':o.status==='PENDING'?'amber':'red'}>{o.status}</Badge></td><td>{o.status==='PENDING' && o.paymentMethod!=='RAZORPAY'?<div className="academy-actions"><button className="academy-small-button" onClick={()=>approve(o)}>Verify & grant</button><button className="academy-small-button academy-danger" onClick={()=>reject(o)}>Reject</button></div>:'—'}</td></tr>)}</tbody></table></div>{!orders.length&&<EmptyState title="No payment records" subtitle="Student requests and manually recorded payments will appear here."/>}</div></>}
+export function AdminOrders() {
+ const [orders, setOrders] = useState<Order[]>([]);
+ const [error, setError] = useState('');
+ const [notice, setNotice] = useState('');
+ const [status, setStatus] = useState('');
+ const [review, setReview] = useState<Order | null>(null);
+ const [busy, setBusy] = useState(false);
+ const load = useCallback(() => {
+  return api<ApiOne<Order[]>>(`/academy/admin/orders${status ? '?status=' + status : ''}`)
+   .then(result => setOrders(result.data))
+   .catch(err => setError(messageFromError(err)));
+ }, [status]);
+ useEffect(() => { void load(); }, [load]);
+
+ async function approve(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+  if (!review || busy) return;
+  const fields = new FormData(event.currentTarget);
+  const amountPaise = Math.round(Number(fields.get('amount')) * 100);
+  setBusy(true);
+  setError('');
+  setNotice('');
+  try {
+   await api(`/academy/admin/orders/${review.id}/approve`, {
+    method: 'POST', body: JSON.stringify({ amountPaise, note: 'Payment independently verified by administrator' }),
+   });
+   setReview(null);
+   setNotice(`Recorded ${inr(amountPaise)} and granted course access.`);
+   await load();
+  } catch (err) { setError(messageFromError(err)); }
+  finally { setBusy(false); }
+ }
+
+ async function reject(order: Order) {
+  const reason = window.prompt('Reason for rejecting this request:');
+  if (!reason || reason.trim().length < 3) return;
+  setError('');
+  setNotice('');
+  try {
+   await api(`/academy/admin/orders/${order.id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) });
+   setNotice('Payment request rejected.');
+   await load();
+  } catch (err) { setError(messageFromError(err)); }
+ }
+
+ return <>
+  <PageTitle kicker="PAYMENTS" title="Course payments" description="Track Razorpay purchases and independently verify offline requests."/>
+  {!review && error && <Alert message={error} onClose={() => setError('')}/>}
+  {notice && <Alert message={notice} success/>}
+  <div className="academy-panel">
+   <label>Status filter <select style={{ maxWidth: 220, marginLeft: 12 }} value={status} onChange={event => setStatus(event.target.value)}>
+    <option value="">All</option><option value="PENDING">Pending</option><option value="PAID">Paid</option><option value="CANCELLED">Cancelled</option>
+   </select></label>
+   <div className="academy-table-scroll"><table className="academy-table">
+    <thead><tr><th>Student</th><th>Course</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody>{orders.map(order => <tr key={order.id}>
+     <td><strong>{order.user.name}</strong><div className="academy-small">{order.user.directStudent?.studentCode || order.user.email}</div></td>
+     <td>{order.course.title}</td>
+     <td>{inr(order.amountPaise)}</td>
+     <td>{order.paymentMethod || '—'}<div className="academy-small">{order.paymentReference || ''}</div></td>
+     <td><Badge variant={order.status === 'PAID' ? 'green' : order.status === 'PENDING' ? 'amber' : 'red'}>{order.status}</Badge></td>
+     <td>{order.status === 'PENDING' && order.paymentMethod !== 'RAZORPAY' ? <div className="academy-actions">
+      <button className="academy-small-button" onClick={() => { setError(''); setReview(order); }}>Verify &amp; grant</button>
+      <button className="academy-small-button academy-danger" onClick={() => void reject(order)}>Reject</button>
+     </div> : '—'}</td>
+    </tr>)}</tbody>
+   </table></div>
+   {!orders.length && <EmptyState title="No payment records" subtitle="Student requests and manually recorded payments will appear here."/>}
+  </div>
+  {review && <Modal title="Verify offline payment" close={() => { if (!busy) { setReview(null); setError(''); } }}>
+   <form className="auth-form" onSubmit={event => void approve(event)}>
+    <p><strong>{review.user.name}</strong> · {review.course.title}</p>
+    <p>Requested amount {inr(review.amountPaise)}</p>
+    {error && <Alert message={error}/>}
+    <label>Actual amount received (₹)<input name="amount" type="number" min="0.01" max="1000000" step="0.01" required disabled={busy}/></label>
+    <button className="primary-button" disabled={busy}>{busy ? 'Approving…' : 'Approve payment and grant access'}</button>
+   </form>
+  </Modal>}
+ </>;
+}
