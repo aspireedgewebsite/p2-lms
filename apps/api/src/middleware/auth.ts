@@ -2,7 +2,7 @@ import type { RequestHandler } from 'express';
 import { MembershipRole, PlatformRole } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { fail } from '../lib/http.js';
-import { cookieName, sha256 } from '../lib/security.js';
+import { adminSessionPrefix, cookieName, sha256 } from '../lib/security.js';
 
 declare global {
   namespace Express {
@@ -28,7 +28,8 @@ export const loadSession: RequestHandler = async (req, _res, next) => {
     });
     if (!session || session.expiresAt <= new Date()) { next(); return; }
     if (session.tenantId && session.tenant?.status !== 'ACTIVE') { next(); return; }
-    if (session.user.platformRole !== 'SUPER_ADMIN' && !session.user.emailVerifiedAt) { next(); return; }
+    if (!session.user.emailVerifiedAt) { next(); return; }
+    if (session.user.platformRole === 'SUPER_ADMIN' && !session.csrfToken.startsWith(adminSessionPrefix)) { next(); return; }
     if (!session.tenantId && session.user.platformRole !== 'SUPER_ADMIN' && session.user.directStudent?.status !== 'ACTIVE') { next(); return; }
     let roles: MembershipRole[] = [];
     if (session.tenantId) {

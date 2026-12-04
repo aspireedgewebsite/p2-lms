@@ -28,7 +28,23 @@ const courseInput = z.object({
   thumbnailUrl: z.string().url().max(2000).refine(v => /^https?:\/\//i.test(v), 'Use an HTTP or HTTPS URL').optional().nullable(),
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).default('DRAFT'),
 });
-const resourceUrl = z.string().url().max(2000).refine(v => /^https?:\/\//i.test(v), 'Use an HTTP or HTTPS URL');
+function isDirectB2Url(value: string) {
+  try {
+    const { hostname } = new URL(value);
+    return hostname === 'backblazeb2.com' || hostname.endsWith('.backblazeb2.com');
+  } catch { return false; }
+}
+const resourceUrl = z.string().url().max(2000)
+  .refine(v => /^https?:\/\//i.test(v), 'Use an HTTP or HTTPS URL')
+  .refine(v => !isDirectB2Url(v), 'Upload through the course media manager instead of entering a direct B2 link.');
+
+function stripDirectB2Urls<T extends { contentUrl: string | null; resources: { url: string }[] }>(lesson: T): T {
+  return {
+    ...lesson,
+    contentUrl: lesson.contentUrl && isDirectB2Url(lesson.contentUrl) ? null : lesson.contentUrl,
+    resources: lesson.resources.filter(resource => !isDirectB2Url(resource.url)),
+  };
+}
 const lessonInput = z.object({
   title: z.string().trim().min(2).max(180),
   kind: z.enum(['TEXT', 'VIDEO', 'LINK', 'PDF']).default('TEXT'),
@@ -57,6 +73,10 @@ const publicCourse = { id: true, title: true, description: true, previewText: tr
 const lessonOutline = { id: true, title: true, kind: true, position: true, isPreview: true } as const;
 
 // Public catalog and course syllabus. Premium lesson content is not included in this response.
+router.get('/tracks', asyncRoute(async (_req, res) => {
+  const courses = await prisma.course.findMany({ where: { tenantId: null, status: 'PUBLISHED' }, select: { track: true }, distinct: ['track'] });
+  res.json({ data: courses.map(course => course.track) });
+}));
 router.get('/categories', asyncRoute(async (_req, res) => {
   const courses = await prisma.course.findMany({ where: { tenantId: null, status: 'PUBLISHED', category: { not: null } }, select: { category: true }, distinct: ['category'], orderBy: { category: 'asc' } });
   res.json({ data: courses.map(c => c.category).filter(Boolean) });
@@ -65,7 +85,7 @@ router.get('/courses', asyncRoute(async (req, res) => {
   const { page, pageSize, skip, q } = pageInput(req.query);
   const category = typeof req.query.category === 'string' ? req.query.category.slice(0, 80) : '';
   const track = z.nativeEnum(CourseTrack).optional().parse(req.query.track);
-  const where = { tenantId: null, status: 'PUBLISHED' as const, ...(track ? { track } : {}), ...(category ? { category } : {}), ...(q ? { OR: [{ title: { contains: q, mode: 'insensitive' as const } }, { description: { contains: q, mode: 'insensitive' as const } }] } : {}) };
+  const where = { tenantId: null, status: 'PUBLISHED' as const, ...(track ? { track } : {}), ...(category ? { category } : {}), ...(q ? { OR: [{ title: { contains: q, mode: 'insensitive' as const } }, { description: { contains: q, mode: 'insensitive' as const } }, { category: { contains: q, mode: 'insensitive' as const } }] } : {}) };
   const [total, courses] = await prisma.$transaction([
     prisma.course.count({ where }),
     prisma.course.findMany({ where, select: publicCourse, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: pageSize }),
@@ -102,7 +122,7 @@ router.get('/courses/:id/preview/:lessonId', asyncRoute(async (req, res) => {
   const lesson = await prisma.lesson.findFirst({ where: { id: id.parse(req.params.lessonId), isPreview: true, ...visibleLesson, courseId, course: { tenantId: null, status: 'PUBLISHED' } },
     select: { id: true, title: true, kind: true, content: true, contentUrl: true, resources: { orderBy: resourceOrder } } });
   if (!lesson) fail(404, 'PREVIEW_NOT_FOUND', 'Preview is unavailable.');
-  res.json({ data: lesson });
+  res.json({ data: stripDirectB2Urls(lesson) });
 }));
 
 router.use(requireAuth);
@@ -136,7 +156,7 @@ router.get('/student/courses/:id', requireStudent, asyncRoute(async (req, res) =
     lessons: { where: visibleLesson, orderBy: lessonOrder, omit: { legacyModuleId: true }, include: { resources: { orderBy: resourceOrder } } },
   } });
   if (!course) fail(404, 'COURSE_NOT_FOUND', 'Course no longer exists.');
-  res.json({ data: { course: { id: course.id, title: course.title, description: course.description, lessons: course.lessons }, lastLessonId: enrollment.lastLessonId, progress: enrollment.progress.filter(p => course.lessons.some(l => l.id === p.lessonId)) } });
+  res.json({ data: { course: { id: course.id, title: course.title, description: course.description, lessons: course.lessons.map(stripDirectB2Urls) }, lastLessonId: enrollment.lastLessonId, progress: enrollment.progress.filter(p => course.lessons.some(l => l.id === p.lessonId)) } });
 }));
 router.post(['/student/lessons/:id/complete', '/student/lessons/:id/visit'], requireStudent, asyncRoute(async (req, res) => {
   const lessonId = id.parse(req.params.id);
@@ -318,6 +338,7 @@ router.delete('/admin/students/:id', asyncRoute(async (req, res) => {
   res.json({ data });
 }));
 router.delete('/admin/students/:id/permanent', asyncRoute(async (req, res) => {
+  z.object({ confirmation: z.literal('DELETE') }).strict().parse(req.body);
   const studentId = id.parse(req.params.id);
   try {
     await prisma.$transaction(async tx => {
@@ -369,6 +390,7 @@ router.delete('/admin/courses/:id', asyncRoute(async (req, res) => {
   res.json({ data: { id: courseId, status: 'ARCHIVED' } });
 }));
 router.delete('/admin/courses/:id/permanent', asyncRoute(async (req, res) => {
+  z.object({ confirmation: z.literal('DELETE') }).strict().parse(req.body);
   const courseId = id.parse(req.params.id);
   await prisma.$transaction(async tx => {
     const course = await tx.course.findFirst({

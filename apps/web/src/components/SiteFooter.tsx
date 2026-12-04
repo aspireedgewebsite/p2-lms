@@ -1,20 +1,22 @@
 import { ArrowRight, ArrowUp, Mail } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { courseTracks } from '../lib/courseTracks';
+import { usePublishedCourseTracks } from '../lib/courseTracks';
 import { groupLinks } from '../lib/groupLinks';
 import { Brand } from './UI';
 
-const footerGroups = [
+function getFooterGroups(tracks: ReturnType<typeof usePublishedCourseTracks>) { return [
   {
     heading: 'Learning programs',
     links: [
-      ...courseTracks.map(track => ({ label: track.title, to: '/courses?track=' + track.id })),
+      ...tracks.map(track => ({ label: track.title, to: '/courses?track=' + track.id })),
       { label: 'All courses', to: '/courses' },
     ],
   },
   {
     heading: 'Company',
-    links: [{ label: 'About Aspireedge', to: '/about' }, { label: 'Contact us', to: '/contact' }],
+    links: [{ label: 'About Aspireedge Learning', to: '/about' }, { label: 'Contact us', to: '/contact' },
+      { label: 'Privacy Policy', to: '/privacy' }, { label: 'Terms & Conditions', to: '/terms' },
+      { label: 'Refund & Cancellation Policy', to: '/refund' }],
   },
   {
     heading: 'Student support',
@@ -26,9 +28,10 @@ const footerGroups = [
       { label: 'Verify a certificate', to: '/verify-certificate' },
     ],
   },
-];
+]; }
 
 export function SiteFooter() {
+  const footerGroups = getFooterGroups(usePublishedCourseTracks());
   const pathname = useLocation().pathname.toLowerCase().replace(/\/+$/, '') || '/';
   if (/^\/(?:admin|student|login|register|forgot-password|reset-password|verify-email)(?:\/|$)/.test(pathname)) return null;
 
@@ -52,8 +55,9 @@ export function SiteFooter() {
     <div className="academy-container">
       <div className="footer-grid" data-reveal>
         <div className="footer-company">
-          <Link to="/" aria-label="Aspireedge home"><Brand/></Link>
-          <p>A unit of Aspireedge Pvt. Ltd.</p>
+          <Link to="/" aria-label="Aspireedge Learning home"><Brand/></Link>
+          <p className="footer-brand-name"><strong>Aspireedge Learning</strong></p>
+          <p className="footer-brand-tagline">A unit of Aspireedge Private Limited</p>
           <p>Practical skills through online courses and professional training.</p>
           <a href={'mailto:' + groupLinks.email}><Mail size={16} aria-hidden="true"/>{groupLinks.email}</a>
           <a href={groupLinks.home}>Aspireedge Group</a>
@@ -64,7 +68,7 @@ export function SiteFooter() {
         </nav>)}
       </div>
       <div className="footer-bottom">
-        <small>© {new Date().getFullYear()} Aspireedge Pvt. Ltd. All rights reserved.</small>
+        <small>© {new Date().getFullYear()} Aspireedge Private Limited. All rights reserved.</small>
         <button type="button" onClick={backToTop}>Back to top <ArrowUp size={16} aria-hidden="true"/></button>
       </div>
     </div>

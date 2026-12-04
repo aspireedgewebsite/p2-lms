@@ -31,7 +31,7 @@ export const certificateSnapshot = z.object({ studentName: z.string(), courseTit
 export function buildCertificateSnapshot(studentName: string, courseTitle: string, track: CourseTrack, period: CoursePeriod, issueDate?: string) {
   const { title, color } = trackCertificates[track];
   return {
-    studentName, courseTitle, brandName: 'Aspireedge Pvt. Ltd.', signatory: 'Aspireedge',
+    studentName, courseTitle, brandName: 'Aspireedge Learning', signatory: 'Aspireedge',
     accentColor: color, certificateTitle: title, coursePeriod: period, track,
     ...(issueDate && { issueDate }),
     verificationOrigin: new URL(process.env.WEB_ORIGIN || 'http://localhost:5173').origin,

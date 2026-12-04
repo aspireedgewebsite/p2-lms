@@ -2,7 +2,7 @@ import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import { fail } from './http.js';
-import { resendConfig, sendResendEmail } from './resend.js';
+import { emailSignature, resendConfig, sendResendEmail } from './resend.js';
 
 export const otpCooldownSeconds = 60;
 export const otpAttempts = 5;
@@ -81,20 +81,27 @@ function escapeHtml(value: string) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-export async function sendEmailOtp(email: string, name: string, code: string, config: ReturnType<typeof otpConfig>) {
+export async function sendEmailOtp(email: string, name: string, code: string, config: ReturnType<typeof otpConfig>, purpose: 'registration' | 'admin-login' = 'registration') {
   if (config.channel === 'local') return saveLocalOtp(email, code);
-  const greeting = 'Welcome to Aspireedge! Thank you for registering with us. To complete your account registration, please verify your email address using the OTP below.';
+  if (purpose === 'admin-login') {
+    const result = await sendResendEmail(config, {
+      to: email, subject: 'Your Aspireedge Learning admin sign-in code',
+      text: 'Your admin sign-in code is ' + code + '. It expires in five minutes. If you did not request it, ignore this message.\n\n' + emailSignature,
+    });
+    return result.ok;
+  }
+  const greeting = 'Welcome to Aspireedge Learning! Thank you for registering with us. To complete your account registration, please verify your email address using the OTP below.';
   const security = 'Do not share this OTP with anyone. If you did not initiate this registration, please ignore this email.';
-  const text = `Hello ${name},\n\n${greeting}\n\nYour Email Verification Code: ${code}\n\nThis OTP is valid for 5 minutes.\n\nFor your security: ${security}\n\nThank you for choosing Aspireedge.\n\nRegards,\nTeam Aspireedge\nnoreply@aspireedgegroup.com\nhttps://aspireedgegroup.com`;
+  const text = `Hello ${name},\n\n${greeting}\n\nYour Email Verification Code: ${code}\n\nThis OTP is valid for 5 minutes.\n\nFor your security: ${security}\n\nThank you for choosing Aspireedge Learning.\n\nRegards,\n${emailSignature}\nnoreply@aspireedgegroup.com\nhttps://aspireedgegroup.com`;
   const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0;background:#eef5ff;color:#10284d;font:16px Arial,sans-serif">
     <div style="max-width:560px;margin:0 auto;padding:24px"><div style="background:#fff;border:1px solid #d5e5f7;border-radius:16px;overflow:hidden">
-    <div style="background:#0752cc;color:#fff;padding:20px 24px;font-size:24px;font-weight:bold">Aspireedge</div>
+    <div style="background:#0752cc;color:#fff;padding:20px 24px;font-size:24px;font-weight:bold">Aspireedge Learning</div>
     <div style="padding:24px;line-height:1.55"><p>Hello ${escapeHtml(name)},</p><p>${greeting}</p>
     <p><strong>Your Email Verification Code</strong></p><p style="background:#e7f4ff;color:#063da0;border-radius:10px;padding:14px;text-align:center;font:700 28px monospace;letter-spacing:4px">${code}</p>
-    <p>This OTP is valid for <strong>5 minutes</strong>.</p><p><strong>For your security</strong><br>${security}</p><p>Thank you for choosing Aspireedge.</p>
-    <p>Regards,<br>Team Aspireedge<br>noreply@aspireedgegroup.com<br><a href="https://aspireedgegroup.com">aspireedgegroup.com</a></p></div></div></div></body></html>`;
+    <p>This OTP is valid for <strong>5 minutes</strong>.</p><p><strong>For your security</strong><br>${security}</p><p>Thank you for choosing Aspireedge Learning.</p>
+    <p>Regards,<br>${emailSignature}<br>noreply@aspireedgegroup.com<br><a href="https://aspireedgegroup.com">aspireedgegroup.com</a></p></div></div></div></body></html>`;
   const result = await sendResendEmail(config, {
-    to: email, subject: 'Your Aspireedge Verification Code', text, html,
+    to: email, subject: 'Your Aspireedge Learning Verification Code', text, html,
   });
   return result.ok;
 }

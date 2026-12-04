@@ -31,7 +31,7 @@ export function AcceptInvite() {
     finally { setBusy(false); }
   }
   return <div className="invite-shell"><div className="invite-card"><Brand/><div className="invite-visual"><MailOpen size={32}/></div>
-    <h1>You're invited!</h1><p>Securely join your Aspireedge learning workspace.</p>
+    <h1>You're invited!</h1><p>Securely join your Aspireedge Learning workspace.</p>
     {loading ? <div className="center-spinner"><Spinner/></div> : error ? <Alert message={error}/> : invite && <>
       <div className="invite-details"><span>COMPANY</span><strong>{invite.company}</strong><span>INVITED EMAIL</span><strong>{invite.email}</strong><span>YOUR ROLE</span><strong>{invite.role.replaceAll('_', ' ')}</strong></div>
       <form onSubmit={accept} className="auth-form">

@@ -328,7 +328,7 @@ model AuditLog {
   @@index([actorId, createdAt])
 }
 
-// Direct-to-student academy (additive migration; legacy company data stays intact).
+// Direct-to-student learning (additive migration; legacy company data stays intact).
 enum DirectStudentStatus {
   ACTIVE
   DISABLED

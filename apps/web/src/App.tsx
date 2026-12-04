@@ -1,10 +1,12 @@
 import { lazy } from 'react';
+import { usePageTitle } from './lib/pageTitle';
 import { PageMotion } from './components/PageMotion';
 import { SiteFooter } from './components/SiteFooter';
-import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, ScrollRestoration } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, ScrollRestoration, useMatches } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/Layout';
 import { Spinner } from './components/UI';
+import { PolicyPage } from './pages/Policies';
 import { Information } from './pages/Information';
 import { AdminCertificates, StudentCertificates, VerifyCertificate } from './pages/Certificates';
 import { AccountLink, Profile } from './pages/Account';
@@ -33,46 +35,52 @@ function Guard({ role }: { role: 'PLATFORM' | 'STUDENT' }) {
   return <AppLayout/>;
 }
 function RootLayout() {
+ const matches = useMatches();
+ const title = matches[matches.length - 1]?.handle;
+ usePageTitle(typeof title === 'string' ? title : undefined);
  return <AuthProvider><PageMotion/><Outlet/><SiteFooter/><ScrollRestoration/></AuthProvider>;
 }
 const router = createBrowserRouter(createRoutesFromElements(<Route element={<RootLayout/>}>
-   <Route path="/" element={<Landing/>}/>
-   <Route path="/verify-certificate" element={<VerifyCertificate/>}/>
-   <Route path="/verify-certificate/:id" element={<VerifyCertificate/>}/>
-   <Route path="/about" element={<Information page="about"/>}/>
-   <Route path="/faq" element={<Information page="faq"/>}/>
-   <Route path="/contact" element={<Information page="contact"/>}/>
+   <Route path="/" handle="Aspireedge Learning | Online Courses" element={<Landing/>}/>
+   <Route path="/verify-certificate" handle="Verify Certificate" element={<VerifyCertificate/>}/>
+   <Route path="/verify-certificate/:id" handle="Verify Certificate" element={<VerifyCertificate/>}/>
+   <Route path="/about" handle="About" element={<Information page="about"/>}/>
+   <Route path="/faq" handle="FAQ" element={<Information page="faq"/>}/>
+   <Route path="/contact" handle="Contact" element={<Information page="contact"/>}/>
+   <Route path="/privacy" handle="Privacy Policy" element={<PolicyPage policy="privacy"/>}/>
+   <Route path="/terms" handle="Terms & Conditions" element={<PolicyPage policy="terms"/>}/>
+   <Route path="/refund" handle="Refund & Cancellation Policy" element={<PolicyPage policy="refund"/>}/>
    <Route path="/courses" element={<Catalog/>}/>
    <Route path="/courses/:id" element={<CourseDetails/>}/>
-   <Route path="/login" element={<Login/>}/>
-   <Route path="/forgot-password" element={<AccountLink mode="forgot"/>}/>
-   <Route path="/reset-password" element={<AccountLink mode="reset"/>}/>
-   <Route path="/verify-email" element={<VerifyEmail/>}/>
-   <Route path="/register" element={<Register/>}/>
+   <Route path="/login" handle="Sign In" element={<Login/>}/>
+   <Route path="/forgot-password" handle="Forgot Password" element={<AccountLink mode="forgot"/>}/>
+   <Route path="/reset-password" handle="Reset Password" element={<AccountLink mode="reset"/>}/>
+   <Route path="/verify-email" handle="Verify Email" element={<VerifyEmail/>}/>
+   <Route path="/register" handle="Create Account" element={<Register/>}/>
    <Route element={<Guard role="PLATFORM"/>}>
-     <Route path="/admin/profile" element={<Profile/>}/>
-     <Route path="/admin" element={<AdminDashboard/>}/>
-     <Route path="/admin/courses" element={<AdminCourses/>}/>
-     <Route path="/admin/courses/:id" element={<AdminCourseBuilder/>}/>
-     <Route path="/admin/certificates" element={<AdminCertificates/>}/>
-     <Route path="/admin/assessments" element={<AdminAssessments/>}/>
-     <Route path="/admin/reports" element={<EnrollmentReport/>}/>
-     <Route path="/admin/students/:id" element={<StudentProfile/>}/>
-     <Route path="/admin/students" element={<AdminStudents/>}/>
-     <Route path="/admin/access" element={<AdminAccess/>}/>
-     <Route path="/admin/orders" element={<AdminOrders/>}/>
+     <Route path="/admin/profile" handle="Profile" element={<Profile/>}/>
+     <Route path="/admin" handle="Admin Dashboard" element={<AdminDashboard/>}/>
+     <Route path="/admin/courses" handle="Manage Courses" element={<AdminCourses/>}/>
+     <Route path="/admin/courses/:id" handle="Edit Course" element={<AdminCourseBuilder/>}/>
+     <Route path="/admin/certificates" handle="Certificates" element={<AdminCertificates/>}/>
+     <Route path="/admin/assessments" handle="Assessments" element={<AdminAssessments/>}/>
+     <Route path="/admin/reports" handle="Reports" element={<EnrollmentReport/>}/>
+     <Route path="/admin/students/:id" handle="Student Profile" element={<StudentProfile/>}/>
+     <Route path="/admin/students" handle="Students" element={<AdminStudents/>}/>
+     <Route path="/admin/access" handle="Course Access" element={<AdminAccess/>}/>
+     <Route path="/admin/orders" handle="Orders" element={<AdminOrders/>}/>
    </Route>
    <Route element={<Guard role="STUDENT"/>}>
-     <Route path="/student/certificates" element={<StudentCertificates/>}/>
-     <Route path="/student/assessments" element={<StudentAssessments/>}/>
-     <Route path="/student/profile" element={<Profile/>}/>
-     <Route path="/student" element={<StudentDashboard/>}/>
+     <Route path="/student/certificates" handle="Certificates" element={<StudentCertificates/>}/>
+     <Route path="/student/assessments" handle="Assessments" element={<StudentAssessments/>}/>
+     <Route path="/student/profile" handle="Profile" element={<Profile/>}/>
+     <Route path="/student" handle="Student Dashboard" element={<StudentDashboard/>}/>
      <Route path="/student/courses" element={<Catalog student/>}/>
      <Route path="/student/courses/:id" element={<CourseDetails student/>}/>
-     <Route path="/student/learn/:id" element={<StudentLearn/>}/>
-     <Route path="/student/orders" element={<StudentOrders/>}/>
+     <Route path="/student/learn/:id" handle="Course Player" element={<StudentLearn/>}/>
+     <Route path="/student/orders" handle="Orders" element={<StudentOrders/>}/>
    </Route>
-   <Route path="*" element={<><PublicHeader/><main className="academy-container academy-section public-content"><h1>Page not found</h1><Link className="primary-button inline-button" to="/">Return home</Link></main></>}/>
+   <Route path="*" handle="Page Not Found" element={<><PublicHeader/><main className="academy-container academy-section public-content"><h1>Page not found</h1><Link className="primary-button inline-button" to="/">Return home</Link></main></>}/>
 </Route>));
 
 export default function App() {

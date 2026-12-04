@@ -33,11 +33,13 @@
   background: linear-gradient(180deg, transparent 23%, #071b3fa6 62%, #071b3f 100%);
 }
 .access-visual-copy { max-width: 32rem; }
-.access-visual-copy p { color: #a2efff; font-size: .875rem; font-weight: 750; letter-spacing: .04em; }
-.access-visual-copy strong {
+.access-visual-copy > p:first-of-type { margin: .65rem 0 0; color: #a2efff; font-size: .875rem; font-weight: 750; letter-spacing: .04em; }
+.access-visual-brand { display: block; font-size: clamp(1.5rem, 2.5vw, 2.5rem); }
+.access-visual-message {
   display: block;
   margin-top: .8rem;
   font-size: clamp(2.5rem, 5vw, 5rem);
+  font-weight: 700;
   line-height: 1.02;
   letter-spacing: -.055em;
 }
@@ -159,6 +161,7 @@
 .access-page-signup { grid-template-areas: "form visual"; }
 .access-visual { grid-area: visual; }
 .access-content { grid-area: form; }
+.access-page-signup .access-visual { position: relative; height: 100%; }
 .access-page-signup .access-visual img { object-position: 55% center; }
 
 .access-ribbons {

@@ -1,4 +1,4 @@
-# Aspireedge Academy — Admin & Student Course LMS (Milestone 2)
+# Aspireedge Learning — Admin & Student Course LMS (Milestone 2)
 
 A source-code update to the original Aspireedge internship LMS starter. The new direct-to-student flow has **one platform administrator, public registration, a course storefront, admin-managed offline access and student progress tracking**.
 
@@ -115,7 +115,7 @@ For **free courses** (`pricePaise=0`), the student may enroll without admin appr
 3. Add transactional email verification, password reset, billing receipts and notifications.
 4. Add assignments, graded quizzes, completion certificates, refund workflow, reporting exports and pagination beyond the first 100 items.
 5. Add full integration/E2E testing against PostgreSQL and browser, performance testing, production backups and security review. Lesson completion currently is **student-reported**, not verified video watch time.
-6. Reconcile historic tenant resources if you want to migrate old company courses or students into the new academy model. This update **does not automatically import old tenant students/courses**.
+6. Reconcile historic tenant resources if you want to migrate old company courses or students into the new direct-to-student model. This update **does not automatically import old tenant students/courses**.
 
 See `docs/ACADEMY_IMPLEMENTATION_STATUS.md` for the delivered feature status and remaining work.
 # Internship-LMS

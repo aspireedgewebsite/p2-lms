@@ -1,6 +1,6 @@
 # Razorpay checkout
 
-Paid course pages show **Pay with Razorpay** when the API has all three settings below. Checkout uses the saved course price in INR, and a captured payment grants access automatically. Offline payment requests remain available through the existing flow.
+Paid course pages default to online payment when the API has all three settings below. New Razorpay orders use the published course price in INR without a surcharge. Only a verified `payment.captured` webhook can grant access. The browser callback verifies the checkout signature and can report that capture confirmation is pending. Offline payment requests require administrator approval.
 
 ## Configure and deploy
 
@@ -29,4 +29,4 @@ Paid course pages show **Pay with Razorpay** when the API has all three settings
 
 ## Test before going live
 
-Sign in as a verified student without an active enrollment, open a published paid course, and complete a Razorpay test payment. Confirm the amount, the paid entry in Purchase History, and access to the course player. Repeat with a dismissed checkout and confirm access is still blocked. Test the webhook with the browser closed so it can confirm the capture independently of the browser callback. An existing pending checkout can be reopened at the amount recorded when its order was created. Refund and dispute handling are managed in the Razorpay Dashboard.
+Sign in as a verified student without an active enrollment, open a published paid course, and complete a Razorpay test payment. Confirm the amount, the paid entry in Purchase History, and access to the course player. Repeat with a dismissed checkout and confirm access is still blocked. Test the webhook with the browser closed so it can confirm the capture independently of the browser callback. An existing pending checkout retains its recorded amount. If it differs from the current course price, the course page displays that difference before payment. Refund and dispute handling are managed in the Razorpay Dashboard.

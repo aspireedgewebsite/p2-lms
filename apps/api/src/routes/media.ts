@@ -210,7 +210,7 @@ router.get('/b2/:courseId/:assetId/:revision', asyncRoute(async (req, res) => {
   if (access === 'thumbnail' && !object.ContentType.startsWith('image/')) fail(403, 'ACCESS_REQUIRED', 'Active course access is required.');
   const signed = await getSignedUrl(storage.client, new GetObjectCommand({
     Bucket: storage.bucket, Key: key, VersionId: object.VersionId, ResponseCacheControl: 'private, no-store',
-  }), { expiresIn: isVideo(object.ContentType) ? 3600 : 300 });
+  }), { expiresIn: 300 });
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (req.query.signed === '1') res.json({ data: { url: signed } });

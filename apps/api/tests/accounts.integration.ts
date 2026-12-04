@@ -22,8 +22,8 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   if (String(input) !== 'https://api.resend.com/emails') return originalFetch(input, init);
   const message = JSON.parse(String(init?.body));
-  assert.equal(message.subject, 'Your Aspireedge Verification Code');
-  const otp = /Verification Code: ([0-9]{6})/.exec(message.text)?.[1];
+  assert.ok(['Your Aspireedge Learning Verification Code', 'Your Aspireedge Learning admin sign-in code'].includes(message.subject));
+  const otp = /(?:Verification Code: |admin sign-in code is )([0-9]{6})/.exec(message.text)?.[1];
   assert.ok(otp);
   sentOtps.set(message.to[0], otp);
   return Response.json({ id: randomUUID() });
@@ -38,6 +38,14 @@ const replacement = 'test-only-password-after';
 let checks = 0;
 function status(response: request.Response, expected: number) { assert.equal(response.status, expected); checks++; }
 function cookie(response: request.Response) { return (response.headers['set-cookie'] as unknown as string[]).map(v => v.split(';')[0]).join('; '); }
+async function signInAdmin(email: string, password: string) {
+  status(await request(app).post('/api/v1/auth/login').send({ email, password }), 202);
+  const otp = sentOtps.get(email);
+  assert.ok(otp);
+  const response = await request(app).post('/api/v1/auth/login').send({ email, password, otp });
+  status(response, 200);
+  return response;
+}
 async function linkToken(userEmail: string, subject: string) {
   const job = await prisma.emailJob.findFirstOrThrow({ where: { recipient: userEmail, subject }, orderBy: { createdAt: 'desc' } });
   const link = job.body.match(/https?:\/\/\S+/)?.[0]; assert.ok(link);
@@ -90,7 +98,7 @@ try {
   const known = await request(app).post('/api/v1/account/forgot-password').send({ email });
   const unknown = await request(app).post('/api/v1/account/forgot-password').send({ email: 'absent@example.invalid' });
   status(known, 200); status(unknown, 200); assert.deepEqual(known.body, unknown.body);
-  const token = await linkToken(email, 'Reset your AspireEdge password');
+  const token = await linkToken(email, 'Reset your Aspireedge Learning password');
   status(await request(app).post('/api/v1/account/reset-password').send({ token, password: replacement }), 200);
   status(await request(app).post('/api/v1/account/reset-password').send({ token, password }), 400);
   status(await request(app).get('/api/v1/account/profile').set('Cookie', session), 401);
@@ -100,16 +108,16 @@ try {
   status(await request(app).post('/api/v1/account/change-password').set('Cookie', cookie(login)).set('X-CSRF-Token', login.body.data.csrfToken).send({ currentPassword: replacement, password }), 200);
   status(await request(app).get('/api/v1/account/profile').set('Cookie', cookie(login)), 401);
   await request(app).post('/api/v1/account/forgot-password').send({ email });
-  const expired = await linkToken(email, 'Reset your AspireEdge password');
+  const expired = await linkToken(email, 'Reset your Aspireedge Learning password');
   await prisma.accountToken.updateMany({ where: { usedAt: null }, data: { expiresAt: new Date(0) } });
   status(await request(app).post('/api/v1/account/reset-password').send({ token: expired, password }), 400);
   const adminEmail = `admin-integration-${stamp}@example.invalid`;
   const admin = await prisma.user.create({ data: { email: adminEmail, name: 'Integration admin', platformRole: 'SUPER_ADMIN', passwordHash: await argon2.hash(password) } });
-  const adminLogin = await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password }); status(adminLogin, 200);
+  const adminLogin = await signInAdmin(adminEmail, password);
   await resetAdminPassword(prisma, adminEmail, replacement);
   status(await request(app).get('/api/v1/account/profile').set('Cookie', cookie(adminLogin)), 401);
   assert.equal(await prisma.auditLog.count({ where: { actorId: admin.id, action: 'ADMIN_PASSWORD_RECOVERED' } }), 1);
-  const recovered = await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password: replacement }); status(recovered, 200);
+  const recovered = await signInAdmin(adminEmail, replacement);
   status(await request(app).get('/api/v1/academy/admin/dashboard').set('Cookie', cookie(recovered)), 200);
   const student = await prisma.studentAccount.findUniqueOrThrow({ where: { userId: firstLogin.body.data.user.id } });
   const studentLogin = await request(app).post('/api/v1/auth/login').send({ email, password }); status(studentLogin, 200);

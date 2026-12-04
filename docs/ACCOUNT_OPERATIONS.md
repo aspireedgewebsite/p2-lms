@@ -1,6 +1,8 @@
 # Account operations and API
 
-Run commands from the existing AspireEdge project root.
+Run commands from the Aspireedge Learning project root.
+
+Admin sign-in requires the password and a six-digit email code. Before deploying, verify the staging Resend sender can deliver to the admin's mailbox and configure `EMAIL_OTP_SECRET` with at least 32 bytes. A successful challenge verifies the mailbox and creates the admin session. Existing admin sessions created before the change require a fresh sign-in.
 
 ## Checks
 

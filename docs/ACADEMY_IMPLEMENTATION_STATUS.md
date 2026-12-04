@@ -1,4 +1,4 @@
-# Aspireedge LMS — Academy Milestone 2
+# Aspireedge Learning — Milestone 2
 
 ## Completed source changes (requires local validation)
 - Additive Prisma data model for direct students, course modules, lessons, enrollments, lesson progress and offline orders.
@@ -14,7 +14,7 @@
 - Payment gateway and private media storage.
 
 ## Known architecture limitations
-- Legacy multi-tenant database objects retained for safer migration; not used by new academy screens.
+- Legacy multi-tenant database objects retained for safer migration; not used by new student-facing screens.
 - External lesson URLs are not private storage. Do not ship premium video links as secure content.
 - Offline purchase request is not proof of payment; administrator must verify independently.
 - Manual completion does not prove actual video viewing.

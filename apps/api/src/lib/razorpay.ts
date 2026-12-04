@@ -8,8 +8,7 @@ export function razorpayConfig() {
 }
 
 export function razorpayPrice(pricePaise: number) {
-  const surchargePaise = Math.round(pricePaise * 31 / 1000);
-  return { surchargePaise, totalPaise: pricePaise + surchargePaise };
+  return { surchargePaise: 0, totalPaise: pricePaise };
 }
 
 export function razorpayCheckoutKey(key: string, userId: string, courseId: string) {
@@ -53,10 +52,4 @@ export async function createRazorpayOrder(receipt: string, amount: number) {
   }));
   if (!order.success || order.data.amount !== amount) fail(502, 'INVALID_PROVIDER_ORDER', 'Razorpay returned an invalid order.');
   return order.data;
-}
-
-export async function fetchRazorpayPayment(id: string) {
-  const payment = providerPayment.safeParse(await razorpayRequest(`/payments/${id}`));
-  if (!payment.success || payment.data.id !== id) fail(502, 'INVALID_PROVIDER_PAYMENT', 'Razorpay returned an invalid payment.');
-  return payment.data;
 }

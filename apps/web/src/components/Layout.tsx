@@ -41,7 +41,7 @@ export function AppLayout() {
   {opened && <button className="mobile-overlay" aria-label="Close menu" onClick={closeMenu}/>}
   <aside id="workspace-navigation" className={`sidebar ${opened ? 'sidebar-open' : ''}`}>
    <div className="sidebar-brand"><NavLink to={isAdmin ? "/admin" : "/student"}><Brand/></NavLink><button className="side-mobile-close" aria-label="Close navigation" onClick={closeMenu}><X size={18}/></button></div>
-   {isAdmin ? <div className="academy-side-info"><strong>{isAdmin ? 'Academy administrator' : 'Student learning'}</strong><small>{isAdmin ? 'Course & enrollment management' : me.user.directStudent?.studentCode || 'My workspace'}</small></div> : <div className="student-sidebar-identity">
+   {isAdmin ? <div className="academy-side-info"><strong>{isAdmin ? 'Learning administrator' : 'Student learning'}</strong><small>{isAdmin ? 'Course & enrollment management' : me.user.directStudent?.studentCode || 'My workspace'}</small></div> : <div className="student-sidebar-identity">
     <div className="profile-avatar" aria-hidden="true">{initials(me.user.name)}</div>
     <div><strong>{me.user.name}</strong><small>Student workspace</small></div>
    </div>}
@@ -52,7 +52,7 @@ export function AppLayout() {
   <div className="main-area"><header className="topbar"><div className="topbar-left"><button ref={menuButton} className="mobile-menu" onClick={()=>setOpened(true)} aria-label="Open menu" aria-expanded={opened} aria-controls="workspace-navigation"><Menu size={22}/></button>{!isAdmin && <button type="button" className="student-sidebar-toggle" aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
     aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={() => setCollapsed(value => !value)}>
     {collapsed ? <PanelLeftOpen size={21}/> : <PanelLeftClose size={21}/>}
-   </button>}<span className="topbar-path">Aspireedge <span>/</span> {isAdmin ? 'Admin' : 'Student'}</span></div><details className="workspace-account" ref={profileMenu} onKeyDown={event => {
+   </button>}<span className="topbar-path">Aspireedge Learning <span>/</span> {isAdmin ? 'Admin' : 'Student'}</span></div><details className="workspace-account" ref={profileMenu} onKeyDown={event => {
     if (event.key !== 'Escape' || !event.currentTarget.open) return;
     event.currentTarget.open = false;
     event.currentTarget.querySelector('summary')?.focus();

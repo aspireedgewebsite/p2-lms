@@ -130,7 +130,8 @@ input::placeholder, textarea::placeholder { color: var(--brand-muted); }
 .footer-cta-button { display: inline-flex; flex-shrink: 0; gap: .65rem; align-items: center; justify-content: center; min-height: 48px; padding: .65rem 1rem; color: var(--brand-blue-dark); background: white; border-radius: .65rem; font-weight: 750; }
 .footer-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: 2rem; padding-block: clamp(2rem, 5vw, 4rem); }
 .footer-company p { margin-block: .75rem; max-width: 28ch; }
-.footer-company p:first-of-type { color: white; font-weight: 650; }
+.footer-company .footer-brand-name { color: white; margin-bottom: 0; }
+.footer-company .footer-brand-tagline { max-width: none; margin-top: .2rem; }
 .footer-grid h2 { margin: 0 0 .65rem; font-size: 1rem; color: white; }
 .footer-grid ul { display: grid; gap: 0; padding: 0; margin: 0; list-style: none; }
 .footer-grid a:not(:has(.brand-logo)), .footer-bottom button {

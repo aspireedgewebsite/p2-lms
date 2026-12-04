@@ -2,9 +2,9 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, LoaderCircle } from 'lucide-react';
 import { StudentGenderField } from '../components/StudentGenderField';
-import { Brand } from '../components/UI';
 import { useAuth } from '../context/AuthContext';
 import { ApiError, messageFromError } from '../lib/api';
+import stackedLogo from '../assets/Aspireedge_Learning_Logo_stacked.png';
 import learningPhoto from '../assets/academy-learning.jpg';
 import './Access.css';
 
@@ -35,14 +35,15 @@ function AccessFrame({ children, signup }: { children: ReactNode; signup: boolea
       <img src={learningPhoto} alt=""/>
       <div className="access-visual-light" aria-hidden="true"/>
       <div className="access-visual-copy">
-        <p>A unit of Aspireedge Pvt. Ltd.</p>
-        <strong>Make time to learn something new.</strong>
+        <strong className="access-visual-brand">Aspireedge Learning</strong>
+        <p>A unit of Aspireedge Private Limited</p>
+        <p className="access-visual-message">Make time to learn something new.</p>
       </div>
     </aside>
     <section className="access-content" aria-labelledby="access-title">
       <div className="access-ambient" aria-hidden="true"><span className="access-ribbons"/><span className="access-sparks"/></div>
       <div className="access-card">
-        <Link className="access-brand" to="/"><Brand/></Link>
+        <Link className="access-brand" to="/"><img src={stackedLogo} width="152" height="66" alt="Aspireedge Learning - A unit of Aspireedge Private Limited"/></Link>
         {children}
       </div>
     </section>
@@ -56,6 +57,7 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
   const [email, setEmail] = useState(() => typeof state?.email === 'string' ? state.email : '');
   const [phase, setPhase] = useState<'idle' | 'pending' | 'complete'>('idle');
   const [error, setError] = useState('');
+  const [otpRequired, setOtpRequired] = useState(false);
   const destination = me?.scope === 'PLATFORM' ? '/admin' : '/student';
   const accepted = phase === 'complete' && Boolean(me);
   const pending = phase === 'pending';
@@ -81,7 +83,12 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
         navigate('/verify-email', { replace: true, state: { email, ...result } });
         return;
       } else {
-        await login(email, password);
+        const otp = String(data.get('otp') ?? '').trim();
+        if (!await login(email, password, undefined, otp || undefined)) {
+          setOtpRequired(true);
+          setPhase('idle');
+          return;
+        }
       }
       setPhase('complete');
     } catch (err) {
@@ -98,7 +105,7 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
   return <AccessFrame signup={signup}>
     <header className="access-heading">
       <h1 id="access-title">{signup ? 'Create your account' : 'Welcome back'}</h1>
-      <p>{signup ? 'Create a student account to enroll in courses and track your progress.' : 'Sign in to your student or administrator account.'}</p>
+      <p>{signup ? 'Create a student account to enroll in courses and track your progress.' : 'Sign in to your account.'}</p>
     </header>
     {(error || sessionError) && <p className="access-error" role="alert">
       {error || sessionError} {sessionError && signup && <Link to="/login">Go to sign in</Link>}
@@ -108,13 +115,19 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
         <input id="name" name="name" autoComplete="name" required minLength={2} maxLength={120}/>
       </div>}
       <div className="access-field"><label htmlFor="email">Email address</label>
-        <input id="email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={event => setEmail(event.target.value)}/>
+        <input id="email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={event => { setEmail(event.target.value); setOtpRequired(false); }}/>
       </div>
       {signup && <div className="access-field"><label htmlFor="phone">Mobile number</label>
         <input id="phone" name="phone" type="tel" autoComplete="tel" maxLength={25} required/>
       </div>}
       {signup && <div className="access-field"><StudentGenderField required/></div>}
       <PasswordField signup={signup}/>
+      {!signup && otpRequired && <div className="access-field">
+        <label htmlFor="otp">Email sign-in code</label>
+        <input id="otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required/>
+        <small>Enter the six-digit code sent to your email.</small>
+        <button type="button" className="secondary-button" onClick={() => setOtpRequired(false)}>Request a new code</button>
+      </div>}
       {signup ? <PasswordField signup confirm/> : <div className="access-recovery-links">
         <Link to="/forgot-password">Forgot password?</Link>
         <Link to="/verify-email" state={{ email: email.trim() }}>Resend Verification OTP</Link>
@@ -126,7 +139,7 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
       <span className="access-status" role="status">{feedback}</span>
     </form>
     <p className="access-switch">
-      {signup ? 'Already have an account?' : 'New to Aspireedge?'}{' '}
+      {signup ? 'Already have an account?' : 'New to Aspireedge Learning?'}{' '}
       <Link to={signup ? '/login' : '/register'}>{signup ? 'Sign in' : 'Create a free account'}</Link>
     </p>
   </AccessFrame>;

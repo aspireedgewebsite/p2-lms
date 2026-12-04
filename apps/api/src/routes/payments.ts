@@ -5,7 +5,7 @@ import { asyncRoute, fail } from '../lib/http.js';
 import { requireStudent } from '../middleware/auth.js';
 import { enrollmentActive } from '../lib/enrollment.js';
 import {
-  createRazorpayOrder, fetchRazorpayPayment, paymentId, providerPayment, razorpayCheckoutKey, razorpayPrice, requireRazorpay, validRazorpaySignature,
+  createRazorpayOrder, paymentId, providerPayment, razorpayCheckoutKey, razorpayPrice, requireRazorpay, validRazorpaySignature,
 } from '../lib/razorpay.js';
 
 const router = Router();
@@ -81,10 +81,11 @@ router.post('/verify', asyncRoute(async (req, res) => {
   if (!validRazorpaySignature(`${order.razorpayOrderId}|${input.paymentId}`, input.signature, requireRazorpay().secret)) {
     fail(400, 'PAYMENT_SIGNATURE_INVALID', 'Payment verification failed.');
   }
-  const payment = await fetchRazorpayPayment(input.paymentId);
-  if (payment.order_id !== order.razorpayOrderId) fail(400, 'PAYMENT_ORDER_MISMATCH', 'Payment verification failed.');
-  if (!(await settlePayment(payment))) fail(404, 'ORDER_NOT_FOUND', 'Order not found.');
-  res.json({ data: { courseId: order.courseId } });
+  if (order.status === 'PAID' && order.razorpayPaymentId !== input.paymentId) {
+    fail(409, 'PAYMENT_ALREADY_PROCESSED', 'This order was already processed.');
+  }
+  const confirmed = order.status === 'PAID';
+  res.status(confirmed ? 200 : 202).json({ data: { courseId: order.courseId, confirmed } });
 }));
 
 export const razorpayWebhook = asyncRoute(async (req, res) => {

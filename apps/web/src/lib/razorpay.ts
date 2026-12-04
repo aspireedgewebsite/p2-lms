@@ -40,12 +40,12 @@ export async function payForCourse(courseId: string, expectedAmount: number) {
   const payment = await new Promise<CheckoutResult | null>(resolve => {
     new Razorpay({
       key: order.key, order_id: order.orderId, amount: order.amount, currency: order.currency,
-      name: 'Aspireedge', description: order.title, theme: { color: '#0752cc' },
+      name: 'Aspireedge Learning', description: order.title, theme: { color: '#0752cc' },
       modal: { ondismiss: () => resolve(null) }, handler: resolve,
     }).open();
   });
   if (!payment) return null;
-  const { data } = await api<ApiOne<{ courseId: string }>>('/payments/razorpay/verify', {
+  const { data } = await api<ApiOne<{ courseId: string; confirmed: boolean }>>('/payments/razorpay/verify', {
     method: 'POST', body: JSON.stringify({
       id: order.id, paymentId: payment.razorpay_payment_id, signature: payment.razorpay_signature,
     }),

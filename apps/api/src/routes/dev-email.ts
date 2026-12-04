@@ -2,7 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { asyncRoute, fail } from '../lib/http.js';
-import { resendConfig, sendResendEmail } from '../lib/resend.js';
+import { emailSignature, resendConfig, sendResendEmail } from '../lib/resend.js';
 
 const router = Router();
 const loopback = new Set(['::1', '127.0.0.1', '::ffff:127.0.0.1']);
@@ -26,9 +26,9 @@ router.post('/email-test', (req, res, next) => {
   if (!recipient.success) fail(503, 'TEST_RECIPIENT_NOT_CONFIGURED', 'Set RESEND_TEST_RECIPIENT on the local API.');
   const result = await sendResendEmail(config, {
     to: recipient.data,
-    subject: 'Aspireedge local email test',
-    text: 'This message verifies that your local Aspireedge API can send email through Resend.',
-    html: '<p>This message verifies that your local <strong>Aspireedge</strong> API can send email through Resend.</p>',
+    subject: 'Aspireedge Learning local email test',
+    text: 'This message verifies that your local Aspireedge Learning API can send email through Resend.\n\n' + emailSignature,
+    html: '<p>This message verifies that your local <strong>Aspireedge Learning</strong> API can send email through Resend.</p><p>' + emailSignature + '</p>',
   });
   if (!result.ok) {
     res.status(502).json({ error: { code: result.code, message: 'Resend did not accept the test email.', providerStatus: result.providerStatus } });

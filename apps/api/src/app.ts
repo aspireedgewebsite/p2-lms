@@ -21,6 +21,10 @@ if (process.env.NODE_ENV === 'production') {
   app.set('trust proxy', 1);
 }
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com")');
+  next();
+});
 const mediaOrigin = storageEndpoint();
 const razorpayApi = 'https://api.razorpay.com';
 const checkoutScripts = [
@@ -31,6 +35,8 @@ const checkoutScripts = [
 ];
 app.use(helmet({
   contentSecurityPolicy: { directives: {
+    styleSrc: ["'self'"],
+    fontSrc: ["'self'"],
     scriptSrc: checkoutScripts,
     scriptSrcElem: checkoutScripts,
     frameSrc: ["'self'", razorpayApi],
@@ -89,6 +95,9 @@ if (process.env.NODE_ENV === 'production') {
     '../../apps/web/dist'
   );
 
+  app.get('/.well-known/security.txt', (_req, res) => {
+    res.sendFile(path.join(webPath, '.well-known/security.txt'), { dotfiles: 'allow' });
+  });
   app.use(express.static(webPath));
 
   app.get('*', (req, res, next) => {

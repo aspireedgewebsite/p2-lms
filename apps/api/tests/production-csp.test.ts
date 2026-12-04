@@ -28,6 +28,9 @@ it.each([undefined, 'https://s3.us-east-005.backblazeb2.com'])(
     ];
     expect(directives.get('script-src')).toEqual(checkoutScripts);
     expect(directives.get('script-src-elem')).toEqual(checkoutScripts);
+    expect(directives.get('style-src')).toEqual(["'self'"]);
+    expect(directives.get('font-src')).toEqual(["'self'"]);
+    expect(response.headers['permissions-policy']).toBe('camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com")');
     expect(directives.get('frame-src')).toEqual(["'self'", 'https://api.razorpay.com']);
     expect(directives.get('connect-src')).toEqual([
       "'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com',

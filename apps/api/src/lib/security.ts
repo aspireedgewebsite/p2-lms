@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 export const randomToken = () => randomBytes(32).toString('base64url');
 export const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 export const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+export const adminSessionPrefix = 'otp:';
 export const cookieName = 'aspireedge_session';
 export const cookieConfig = () => ({
   httpOnly: true as const,

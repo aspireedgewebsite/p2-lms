@@ -2,7 +2,7 @@ import type { Certificate, Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 import { certificateSnapshot, renderCertificate } from './certificates.js';
 import { prisma } from './prisma.js';
-import { resendConfig, sendResendEmail } from './resend.js';
+import { emailSignature, resendConfig, sendResendEmail } from './resend.js';
 import { HttpError } from './http.js';
 import { safeErrorDetails } from './safe-error-log.js';
 
@@ -23,11 +23,12 @@ export async function queueCertificateEmail(tx: Prisma.TransactionClient, certif
   await tx.emailJob.create({ data: {
     certificateId: certificate.id,
     recipient,
-    subject: 'Your Aspireedge certificate is ready',
+    subject: 'Your Aspireedge Learning certificate is ready',
     body: [
       `Hello ${snapshot.studentName},`,
       `Your certificate for ${snapshot.courseTitle} is attached.`,
       `Verify it here: ${snapshot.verificationOrigin}/verify-certificate/${certificate.id}`,
+      emailSignature,
     ].join('\n\n'),
   } });
 }

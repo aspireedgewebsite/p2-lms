@@ -7,7 +7,7 @@
 
    ```ini
    RESEND_API_KEY=
-   EMAIL_FROM="Aspireedge <noreply@aspireedgegroup.com>"
+   EMAIL_FROM="Aspireedge Learning <noreply@aspireedgegroup.com>"
    EMAIL_OTP_SECRET=
    ```
 
@@ -36,7 +36,7 @@ If Windows reports a locked Prisma engine DLL, stop your API process, regenerate
 ## Verify the workflow
 
 1. Run `npm.cmd run dev` and register with an email inbox you control, an unused mobile number, and the existing gender/password fields.
-2. Check that the verification page opens and that the email arrives from **Aspireedge**. Try signing in before verification and confirm that access is denied.
+2. Check that the verification page opens and that the email arrives from **Aspireedge Learning**. Try signing in before verification and confirm that access is denied.
 3. Enter an incorrect code, then enter the correct code. Confirm the success message, sign in again, and open the student dashboard.
 4. Test resend after 60 seconds and confirm the previous code fails. Wait five minutes to test expiry, and submit five wrong codes to confirm the old challenge is locked even if the sixth submission is correct.
 5. Confirm signup rejects an existing email and an existing mobile number. Check the verification page at mobile and desktop widths.

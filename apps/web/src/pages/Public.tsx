@@ -1,14 +1,15 @@
 import { CourseVideo } from '../components/CourseVideo';
 import { b2MediaRoute } from '../lib/courseMedia';
 import type { LessonResource } from '../lib/lessonResources';
-import { courseTrackInfo, courseTracks, type CourseTrack } from '../lib/courseTracks';
+import { courseTrackInfo, courseTracks, usePublishedCourseTracks, type CourseTrack } from '../lib/courseTracks';
 import { payForCourse } from '../lib/razorpay';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useParams, useSearchParams, useViewTransitionState } from 'react-router-dom';
 import { ArrowRight, BookOpen, CheckCircle2, Clock, GraduationCap, PlayCircle, Search, ShoppingBag } from 'lucide-react';
-import { Brand, EmptyState, Skeleton, Alert, CourseSkeleton } from '../components/UI';
+import { Brand, BrandLabel, EmptyState, Skeleton, Alert, CourseSkeleton } from '../components/UI';
 import { ApiError, api, messageFromError, type ApiList, type ApiOne } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { usePageTitle } from '../lib/pageTitle';
 import learningPhoto from '../assets/academy-learning.jpg';
 export type Course = {instructor:string|null;learningObjectives:string[];id:string;title:string;description:string|null;previewText:string|null;level:string;category:string|null;track:CourseTrack;thumbnailUrl:string|null;durationHours:number|null;onlineCheckout?:boolean;hasAccess?:boolean;razorpayQuote?:{totalPaise:number;surchargePaise:number|null};pricePaise:number;status:string;lessons?:{id:string;title:string;kind:string;position:number;isPreview:boolean}[]};
 export const inr = (p:number) => new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2}).format(p/100);
@@ -27,7 +28,7 @@ export function PublicHeader() {
     }
   }}>
     <div className="academy-container academy-header-inner">
-      <Link id="site-home-link" to="/" aria-label="Aspireedge home" viewTransition><Brand/></Link>
+      <Link id="site-home-link" to="/" viewTransition><Brand/></Link>
       <div className="academy-mobile-tools">
       <Link className="academy-mobile-account" to={me ? dashboard : '/login'}>{me ? 'Dashboard' : 'Sign in'}</Link>
       <button type="button" className="academy-menu-toggle" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
@@ -47,13 +48,25 @@ export function PublicHeader() {
     </div>
   </header>;
 }
+function CourseImage({ src, className, transitionName }: { src: string; className?: string; transitionName?: string }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  return <div className={className} style={{ viewTransitionName: transitionName }}>
+    {status === 'loading' && <div className="course-image-placeholder" role="status" aria-label="Loading course image"/>}
+    {status === 'failed' ? <BookOpen size={42} aria-hidden="true"/> :
+      <img alt="" src={src} className={status === 'loading' ? 'course-image-pending' : undefined}
+        onLoad={() => setStatus('ready')} onError={() => setStatus('failed')}/>}
+  </div>;
+}
+
 export function CourseCard({course, base = '/courses'}:{course:Course; base?: string}){
  const to = base + '/' + course.id;
  const transitioning = useViewTransitionState(to);
- return <Link className="academy-course-card" viewTransition to={to} state={{ courseId: course.id, thumbnailUrl: course.thumbnailUrl }}><div className="academy-cover" style={{ viewTransitionName: course.thumbnailUrl && transitioning ? "course-cover-" + course.id : undefined }}>{course.thumbnailUrl?<img alt="" src={course.thumbnailUrl} loading="lazy"/>:<BookOpen size={42}/>}</div><div className="academy-card-inner"><span className="academy-chip">{course.category || courseTrackInfo(course.track)?.title || 'Online course'} · {course.level.toLowerCase()}</span><h3>{course.title}</h3><p>{course.previewText||course.description||'Learn practical skills with Aspireedge.'}</p><div className="academy-course-bottom"><strong>{course.pricePaise===0?'Free':inr(course.pricePaise)}</strong><span>Explore <ArrowRight size={15}/></span></div></div></Link>}
+ return <Link className="academy-course-card" viewTransition to={to} state={{ courseId: course.id, thumbnailUrl: course.thumbnailUrl }}>{course.thumbnailUrl ? <CourseImage key={course.thumbnailUrl} src={course.thumbnailUrl} className="academy-cover" transitionName={transitioning ? "course-cover-" + course.id : undefined}/> : <div className="academy-cover"><BookOpen size={42}/></div>}<div className="academy-card-inner"><span className="academy-chip">{course.category || courseTrackInfo(course.track)?.title || 'Online course'} · {course.level.toLowerCase()}</span><h3>{course.title}</h3><p>{course.previewText||course.description||'Learn practical skills with Aspireedge Learning.'}</p><div className="academy-course-bottom"><strong>{course.pricePaise===0?'Free':inr(course.pricePaise)}</strong><span>Explore <ArrowRight size={15}/></span></div></div></Link>}
 function TrackLinks({ base, selected }: { base: string; selected?: CourseTrack }) {
+  const tracks = usePublishedCourseTracks();
+  if (!tracks.length) return null;
   return <nav className="course-track-grid" aria-label="Course types">
-    {courseTracks.map(track => <Link key={track.id} className="course-track-link" viewTransition
+    {tracks.map(track => <Link key={track.id} className="course-track-link" viewTransition
       aria-current={selected === track.id ? 'page' : undefined} to={`${base}?track=${track.id}`}>
       <BookOpen size={21} aria-hidden="true"/>
       <strong>{track.title}</strong>
@@ -82,7 +95,7 @@ export function Landing() {
         <div className="academy-hero-glow" aria-hidden="true"/>
         <div className="academy-container academy-hero-inner">
           <div className="academy-hero-copy">
-            <span className="academy-pill">A unit of Aspireedge Pvt. Ltd.</span>
+            <BrandLabel/>
             <h1>Skills that open <em>new doors.</em></h1>
             <p>Build practical, career-focused skills at your own pace and track your progress as you learn.</p>
             <div className="academy-hero-actions">
@@ -119,6 +132,7 @@ export function Catalog({ student = false }: { student?: boolean }) {
   const base = student ? '/student/courses' : '/courses';
   const [params, setParams] = useSearchParams();
   const selected = courseTrackInfo(params.get('track'));
+  usePageTitle(selected?.title ?? 'All Courses');
   const track = selected?.id ?? '';
   const search = params.get('q') ?? '';
   const category = params.get('category') ?? '';
@@ -162,7 +176,7 @@ export function Catalog({ student = false }: { student?: boolean }) {
         event.preventDefault();
         updateQuery('q', String(new FormData(event.currentTarget).get('q') ?? '').trim());
       }}>
-        <Search size={19} aria-hidden="true"/><input name="q" aria-label="Search courses" placeholder="Search by course title or description" defaultValue={search}/>
+        <Search size={19} aria-hidden="true"/><input name="q" aria-label="Search courses" placeholder="Search by title, description or topic" defaultValue={search}/>
         <button className="primary-button">Search</button>
       </form>
       <label className="catalog-topic">Topic <select value={category} onChange={event => updateQuery('category', event.target.value)}>
@@ -190,7 +204,7 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
  const transitioning = useViewTransitionState((student ? "/student/courses/" : "/courses/") + id);
  const { state } = useLocation();
  const transitionThumbnail = state?.courseId === id && typeof state?.thumbnailUrl === "string" ? state.thumbnailUrl : null;
- const {me, loading: authLoading}=useAuth();const navigate=useNavigate();const [course,setCourse]=useState<Course|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [method,setMethod]=useState<'CASH' | 'UPI' | 'RAZORPAY'>('CASH');const companyQr = import.meta.env.VITE_COMPANY_PAYMENT_QR_URL?.trim();const [reference,setReference]=useState('');const [busy,setBusy]=useState(false);const [notice,setNotice]=useState('');const [preview,setPreview]=useState<{title:string;content:string|null;contentUrl:string|null;resources:LessonResource[];kind:string}|null>(null);
+ const {me, loading: authLoading}=useAuth();const navigate=useNavigate();const [course,setCourse]=useState<Course|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [method,setMethod]=useState<'CASH' | 'UPI' | 'RAZORPAY'>('RAZORPAY');const companyQr = import.meta.env.VITE_COMPANY_PAYMENT_QR_URL?.trim();const [reference,setReference]=useState('');const [busy,setBusy]=useState(false);const [notice,setNotice]=useState('');const [preview,setPreview]=useState<{title:string;content:string|null;contentUrl:string|null;resources:LessonResource[];kind:string}|null>(null);
  const hasAccess = course?.hasAccess === true;
  const canOpenPreviewFile = (url: string) => hasAccess || me?.scope === 'PLATFORM' || !b2MediaRoute(url);
  const previewFile = preview?.contentUrl && canOpenPreviewFile(preview.contentUrl) ? preview.contentUrl : null;
@@ -200,16 +214,22 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
   if (authLoading) return;
   const controller = new AbortController();
   setCourse(null);
+  setMethod('RAZORPAY');
   setLoading(true);
   setError('');
   setNotice('');
   setPreview(null);
   api<ApiOne<Course>>(`/academy/courses/${id}`, { signal: controller.signal })
-   .then(result => { if (!controller.signal.aborted) setCourse(result.data); })
+   .then(result => {
+    if (controller.signal.aborted) return;
+    setCourse(result.data);
+    if (!result.data.onlineCheckout) setMethod('CASH');
+   })
    .catch(error => { if (!controller.signal.aborted) setError(messageFromError(error)); })
    .finally(() => { if (!controller.signal.aborted) setLoading(false); });
   return () => controller.abort();
  }, [authLoading, id, me?.user.id]);
+ usePageTitle(course?.id === id ? course?.title ?? 'Course Details' : 'Course Details');
  async function order(){if(!me){navigate('/register');return;}if(me.scope!=='STUDENT'){setError('Student account required to request access.');return;}setBusy(true);setError('');try{if(course?.pricePaise===0){await api(`/academy/student/courses/${id}/enroll-free`,{method:'POST'});navigate(`/student/learn/${id}`);return;}await api('/academy/student/orders',{method:'POST',body:JSON.stringify({courseId:id,paymentMethod:method,paymentReference:method === 'UPI' ? reference.trim() : undefined})});setNotice('Request submitted. Your administrator will verify the offline payment and enable course access.');}catch(e){setError(messageFromError(e));}finally{setBusy(false)}}
  async function checkout() {
   if (!me) { navigate('/register'); return; }
@@ -217,7 +237,8 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
   setBusy(true); setError('');
   try {
     const payment = await payForCourse(id, course.razorpayQuote.totalPaise);
-    if (payment) navigate(`/student/learn/${payment.courseId}`);
+    if (payment && !payment.confirmed) setNotice('Payment received for verification. Check My orders for confirmation before trying again.');
+    if (payment?.confirmed) navigate(`/student/learn/${payment.courseId}`);
   } catch (err) {
     setError(err instanceof ApiError && err.code === 'PAYMENT_NOT_CONFIRMED'
       ? 'Your payment is awaiting confirmation. Check your purchase history before trying to pay again.'
@@ -241,13 +262,17 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
       <label>Payment method<select value={method} onChange={event => { setMethod(event.target.value as typeof method); setError(''); }}>
         <option value="CASH">Cash</option>
         <option value="UPI">Pay to company QR</option>
-        <option value="RAZORPAY">Razorpay</option>
+        <option value="RAZORPAY" disabled={!course.onlineCheckout}>Pay online (UPI / Card / Net banking)</option>
       </select></label>
       {method === 'RAZORPAY' ? (
         course.onlineCheckout && course.razorpayQuote ? <div className="academy-notice">
-          {course.razorpayQuote.surchargePaise === null ? <p>Existing Razorpay order</p> : <>
+          {course.razorpayQuote.surchargePaise === null ? <>
+            <p>Existing Razorpay order</p>
+            <p>Current course price {inr(course.pricePaise)}</p>
+            <p>Difference from current price {inr(course.razorpayQuote.totalPaise - course.pricePaise)}</p>
+          </> : <>
             <p>Course price {inr(course.pricePaise)}</p>
-            <p>Razorpay surcharge (3.1%) {inr(course.razorpayQuote.surchargePaise)}</p>
+            {course.razorpayQuote.surchargePaise > 0 && <p>Payment fee {inr(course.razorpayQuote.surchargePaise)}</p>}
           </>}
           <strong>Total {inr(course.razorpayQuote.totalPaise)}</strong>
         </div> : <p className="academy-notice">Razorpay is currently unavailable. Choose Cash or company QR.</p>

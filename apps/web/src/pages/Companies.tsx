@@ -53,7 +53,7 @@ export function Companies() {
   return <><PageTitle kicker="PLATFORM / DIRECTORY" title="Company management" description="Create, manage and oversee every company using your LMS."
     action={<button type="button" className="primary-button" onClick={() => setShowCreate(true)}><Plus size={18}/> New company</button>}/>
     {error && <Alert message={error} onClose={() => setError('')}/>}
-    <div className="workspace-panel"><div className="list-heading"><div><h2>All companies <span className="count-pill">{total}</span></h2><p>Workspaces registered on Aspireedge LMS</p></div>
+    <div className="workspace-panel"><div className="list-heading"><div><h2>All companies <span className="count-pill">{total}</span></h2><p>Workspaces registered on Aspireedge Learning</p></div>
       <form className="search-field" onSubmit={e => { e.preventDefault(); setPage(1); setSearch(query); }}><Search size={18}/><input placeholder="Search company or slug" value={query} onChange={e => setQuery(e.target.value)}/><button type="submit">Search</button></form></div>
       {loading ? <Skeleton/> : companies.length === 0 ? <EmptyState title="No companies found" subtitle="Create your first company or try a different search."/> : <div className="table-wrap"><table className="data-table"><thead><tr><th>COMPANY</th><th>STATUS</th><th>PLAN</th><th>STUDENTS</th><th>CREATED</th><th>ACTIONS</th></tr></thead><tbody>
         {companies.map(c => <tr key={c.id}><td><div className="name-cell"><div className="row-avatar">{initials(c.name)}</div><div><strong>{c.name}</strong><small>{c.slug}</small></div></div></td>

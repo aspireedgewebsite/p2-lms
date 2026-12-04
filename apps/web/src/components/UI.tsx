@@ -1,10 +1,13 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, X, LoaderCircle } from 'lucide-react';
 
-import logo from '../assets/aspireedge-logo.jpg';
+import logo from '../assets/Aspireedge_Learning_Logo.png';
 
 export function Brand() {
-  return <span className="brand-logo"><img src={logo} width="1047" height="240" alt="Aspireedge"/></span>;
+  return <span className="brand-logo"><img src={logo} width="1056" height="170" alt="Aspireedge Learning - A unit of Aspireedge Private Limited"/></span>;
+}
+export function BrandLabel() {
+  return <span className="academy-pill">A UNIT OF ASPIREEDGE PRIVATE LIMITED</span>;
 }
 export function Badge({ children, variant = 'neutral' }: { children: ReactNode; variant?: 'neutral' | 'green' | 'amber' | 'red' | 'blue' }) {
   return <span className={`badge badge-${variant}`}><span className="badge-dot"/>{children}</span>;

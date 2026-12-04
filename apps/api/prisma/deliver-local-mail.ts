@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { emailBrandName } from '../src/lib/resend.js';
 const db = new PrismaClient();
 try {
   if (process.env.NODE_ENV === 'production') throw new Error('Local email delivery is disabled in production.');
@@ -12,7 +13,7 @@ try {
   for (const job of jobs) {
     try {
       // Stable filename makes a retried delivery idempotent, including after a crash.
-      await writeFile(resolve(folder, `${job.id}.txt`), `To: ${job.recipient}\nSubject: ${job.subject}\n\n${job.body}`, { mode: 0o600 });
+      await writeFile(resolve(folder, `${job.id}.txt`), `From: ${emailBrandName}\nTo: ${job.recipient}\nSubject: ${job.subject}\n\n${job.body}`, { mode: 0o600 });
       await db.emailJob.update({ where: { id: job.id }, data: { deliveredAt: new Date(), body: '[delivered to local mailbox]' } });
       delivered++;
     } catch {

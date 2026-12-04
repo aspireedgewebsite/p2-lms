@@ -1,3 +1,4 @@
+import { emailSignature } from './resend.js';
 import { prisma } from './prisma.js';
 import { randomToken, sha256 } from './security.js';
 import { fail } from './http.js';
@@ -15,8 +16,8 @@ export async function queueAccountLink(userId: string, email: string, purpose: '
       userId, purpose, tokenHash: sha256(raw), expiresAt: new Date(Date.now() + 30 * 60 * 1000),
     } });
     await tx.emailJob.create({ data: { recipient: email,
-      subject: purpose === 'RESET_PASSWORD' ? 'Reset your AspireEdge password' : 'Verify your AspireEdge email',
-      body: `Open this link within 30 minutes: ${link}\nIf you did not request this, ignore this email.`,
+      subject: purpose === 'RESET_PASSWORD' ? 'Reset your Aspireedge Learning password' : 'Verify your Aspireedge Learning email',
+      body: `Open this link within 30 minutes: ${link}\nIf you did not request this, ignore this email.\n\n${emailSignature}`,
     } });
   };
   if (transaction) await enqueue(transaction);

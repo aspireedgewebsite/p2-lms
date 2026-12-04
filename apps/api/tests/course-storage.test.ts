@@ -18,7 +18,7 @@ const revision = 'a'.repeat(32);
 const root = '/api/v1/media/courses/' + courseId + '/uploads';
 const play = '/api/v1/media/b2/' + courseId + '/' + assetId + '/' + revision;
 const cookie = 'aspireedge_session=test-session';
-const csrf = 'fixture-csrf';
+const csrf = 'otp:fixture-csrf';
 const send = vi.spyOn(S3Client.prototype, 'send');
 const account = (platformRole: 'SUPER_ADMIN' | 'USER') => ({
   userId: platformRole === 'SUPER_ADMIN' ? 'admin' : 'student', tenantId: null, csrfToken: csrf,

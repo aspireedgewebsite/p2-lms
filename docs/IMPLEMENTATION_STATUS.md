@@ -1,6 +1,6 @@
-# AspireEdge implementation status
+# Aspireedge Learning implementation status
 
-Updated 24 November 2026. This replaces the obsolete multi-company roadmap. Existing company tables and records are retained; public routes support the single academy.
+Updated 24 November 2026. This replaces the obsolete multi-company roadmap. Existing company tables and records are retained; public routes support direct-to-student learning.
 
 ## Phase 0 — verified
 

@@ -11,7 +11,7 @@ const navy = '#080f28';
 const blue = '#0843bc';
 const gold = '#c48700';
 const company = 'Aspireedge Private Limited';
-const tagline = 'Aspire with Us. Build with Technology. Succeed Everywhere.';
+const issuer = 'Issued by Aspireedge Learning, a unit of Aspireedge Private Limited';
 const sans = 'Helvetica';
 const bold = 'Helvetica-Bold';
 const italic = 'Helvetica-Oblique';
@@ -156,7 +156,7 @@ export function renderCertificateDesign(data: CertificateDesign) {
   }
   const doc = new PDFDocument({
     size: 'A4', layout: 'landscape', margin: 0,
-    info: { Title: 'Aspireedge Certificate', Author: company, CreationDate: data.issuedAt },
+    info: { Title: 'Aspireedge Learning Certificate', Author: company, CreationDate: data.issuedAt },
   });
   const chunks: Buffer[] = [];
   const result = new Promise<Buffer>((accept, reject) => {
@@ -179,10 +179,8 @@ export function renderCertificateDesign(data: CertificateDesign) {
     text(value, (width - space) / 2, y, space, size, { font, color, align: 'center' });
   }
 
-  imageCrop(doc, brandingAsset('aspireedge-logo.jpg'), 91, 28, 382, { left: 24, top: 403, width: 1048, height: 249, originalWidth: 1080 });
-  text(company, 93, 120, 540, 33, { font: bold });
-  const companyNameWidth = Math.min(540, doc.font(bold).fontSize(33).widthOfString(company));
-  text(tagline, 93, 156, companyNameWidth, 18, { font: italic, align: 'center' });
+  doc.image(brandingAsset('Aspireedge_Learning_Logo_stacked.png'), 93, 28, { width: 305 });
+  text(issuer, 93, 164, 710, 18, { font: italic });
   doc.roundedRect(92, 197, 109, 4, 2).fill('#00b6eb');
 
   if (process.env.CERTIFICATE_STARTUP_LOGOS_AUTHORIZED === 'true' || data.sample) {

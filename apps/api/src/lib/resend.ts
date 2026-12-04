@@ -1,11 +1,15 @@
 import { z } from 'zod';
 
-const sender = 'Aspireedge <noreply@aspireedgegroup.com>';
+export const emailBrandName = 'Aspireedge Learning';
+export const emailSignature = 'Aspireedge Learning | A unit of Aspireedge Private Limited';
+const defaultAddress = 'noreply@aspireedgegroup.com';
 const responseSchema = z.object({ id: z.string().uuid() });
 
 export function resendConfig() {
   const key = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.EMAIL_FROM?.trim() || sender;
+  const configuredFrom = process.env.EMAIL_FROM?.trim() || defaultAddress;
+  const address = configuredFrom.match(/<([^<>]+)>$/)?.[1]?.trim() ?? configuredFrom;
+  const from = emailBrandName + ' <' + address + '>';
   return key ? { key, from } : null;
 }
 

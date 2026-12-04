@@ -18,7 +18,7 @@ const isOfflineOrder = (order: Order) => order.paymentMethod !== 'RAZORPAY' && !
 const indiaMonth = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' });
 
 export function AdminDashboard() {
- const [month, setMonth] = useState(() => indiaMonth.format(new Date()));
+ const [month, setMonth] = useState('');
  const [data, setData] = useState<Dashboard | null>(null);
  const [error, setError] = useState('');
  useEffect(() => {
@@ -32,7 +32,7 @@ export function AdminDashboard() {
  }, [month]);
 
  return <>
-  <PageTitle kicker="ACADEMY OVERVIEW" title="Your academy, at a glance" description="Monitor students, access, payments and learning content."/>
+  <PageTitle kicker="LEARNING OVERVIEW" title="Your learning platform, at a glance" description="Monitor students, access, payments and learning content."/>
   <section className="academy-panel">
    <div className="academy-actions">
     <label>Month (India time)<input type="month" value={month} onChange={event => setMonth(event.target.value)}/></label>
@@ -162,12 +162,12 @@ async function save(event: FormEvent) {
 }
 async function archive(c:AdminCourse){if(!window.confirm(`Archive ${c.title}? Existing enrollments remain recorded.`))return;try{await api(`/academy/admin/courses/${c.id}`,{method:'DELETE'});load();}catch(e){setError(messageFromError(e))}}
 async function deleteCourse(course: AdminCourse) {
- if (busy || !window.confirm(`Permanently delete “${course.title}” and its lessons and assessments? This cannot be undone.`)) return;
+ if (busy || window.prompt(`Permanently delete “${course.title}” and its lessons and assessments? Type DELETE to confirm.`) !== 'DELETE') return;
  setBusy(true);
  setError('');
  setNotice('');
  try {
-  await api(`/academy/admin/courses/${course.id}/permanent`, { method: 'DELETE' });
+  await api(`/academy/admin/courses/${course.id}/permanent`, { method: 'DELETE', body: JSON.stringify({ confirmation: 'DELETE' }) });
   setNotice('Course deleted.');
   if (courses.length === 1 && page > 1) setPage(page - 1);
   else await load();
@@ -295,12 +295,12 @@ export function AdminStudents() {
   } catch (err) { setError(messageFromError(err)); }
  }
  async function deleteStudent(student: Student) {
-  if (!window.confirm(`Permanently delete ${student.name}'s account? This cannot be undone.`)) return;
+  if (window.prompt(`Permanently delete ${student.name}'s account? Type DELETE to confirm.`) !== 'DELETE') return;
   setBusy(true);
   setError('');
   setNotice('');
   try {
-   await api(`/academy/admin/students/${student.id}/permanent`, { method: 'DELETE' });
+   await api(`/academy/admin/students/${student.id}/permanent`, { method: 'DELETE', body: JSON.stringify({ confirmation: 'DELETE' }) });
    setSelected(null);
    setEditor(null);
    setNotice('Student deleted.');
