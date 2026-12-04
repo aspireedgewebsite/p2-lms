@@ -6,10 +6,13 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
+    "prestart": "npm run db:deploy && npm run db:verify-user",
     "start": "node dist/src/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "db:generate": "prisma generate",
+    "db:deploy": "prisma generate && prisma migrate deploy",
+    "db:verify-user": "node dist/prisma/verify-user-schema.js",
     "db:migrate": "prisma migrate dev",
     "db:sync": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",

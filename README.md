@@ -136,3 +136,16 @@ The API renders a single A4 landscape PDF with PDFKit. The same renderer serves 
 - `TURNSTILE_SITE_KEY` is the public key on the API service. The browser prefers the key from `/api/v1/auth/captcha`.
 - `TURNSTILE_SECRET_KEY` is the API-only secret used to verify login and registration tokens.
 - `VITE_TURNSTILE_SITE_KEY` is an optional public fallback on the Vite frontend. Set it at build time and rebuild the frontend when it changes. Server verification still requires `TURNSTILE_SECRET_KEY`.
+
+## Render database migrations
+
+In the existing Render web service, use the repository root and these commands:
+
+| Setting | Command |
+| --- | --- |
+| Build Command | `npm ci --include=dev && npm run db:generate && npm run build` |
+| Start Command | `npm start` |
+
+The API's prestart command runs `prisma generate && prisma migrate deploy` before starting the server. It then reads the `User` model through the generated client to check every mapped column without logging any user data. A failed migration or verification stops startup.
+
+Check that the service's `DATABASE_URL` points at the intended Neon branch. Migration `20261205000000_admin_totp_replay` adds the nullable `User.adminTotpLastUsedAt` column. After deployment, confirm the Render log contains `Verified all Prisma User columns on the configured database.` If Prisma reports missing or inconsistent migration history, review [the existing history issue](docs/KNOWN_ISSUES.md) against that Neon branch before proceeding.

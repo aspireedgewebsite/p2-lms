@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "concurrently -n API,WEB -c blue,green \"npm run dev -w @aspireedge/api\" \"npm run dev -w @aspireedge/web\"",
     "build": "npm run build -w @aspireedge/api && npm run build -w @aspireedge/web",
+    "start": "npm run start -w @aspireedge/api",
     "typecheck": "npm run typecheck -w @aspireedge/api && npm run typecheck -w @aspireedge/web",
     "test": "npm run test -w @aspireedge/api",
     "db:generate": "npm run db:generate -w @aspireedge/api",
