@@ -83,6 +83,7 @@ model User {
   emailOtpExpiresAt DateTime?
   emailOtpAttempts Int @default(0)
   emailOtpLastSentAt DateTime?
+  adminTotpLastUsedAt DateTime?
   authTokens      AccountToken[]
   certificates    Certificate[]
   quizAttempts    QuizAttempt[]

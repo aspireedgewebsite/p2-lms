@@ -4,7 +4,7 @@ import { CourseTrack, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { asyncRoute, fail, pageInput, sendList } from '../lib/http.js';
-import { requireAuth, requirePlatform, requireStudent } from '../middleware/auth.js';
+import { requireAuth, requireOwnUserQuery, requirePlatform, requireStudent } from '../middleware/auth.js';
 import { enrollmentActive } from '../lib/enrollment.js';
 import { certificateMailMaxAttempts, queueCertificateEmail } from '../lib/certificate-mail.js';
 import { buildCertificateSnapshot, certificateDate, certificateEligibility, certificateEnrollmentInclude, certificateSnapshot, certificateTitleForTrack, certificateTrack, checkCertificateRequirements, coursePeriodFields, renderCertificate, validateCoursePeriod } from '../lib/certificates.js';
@@ -18,6 +18,7 @@ router.get('/verify/:id', rateLimit({ windowMs: 60000, limit: 60, standardHeader
   res.json({ data: { id: certificate.id, status: certificate.revokedAt ? 'REVOKED' : 'VALID', studentName: snapshot.studentName, courseTitle: snapshot.courseTitle, certificateTitle: snapshot.certificateTitle, track: certificateTrack(snapshot, certificate.course?.track), coursePeriod: snapshot.coursePeriod, direct: certificate.courseId === null, brandName: snapshot.brandName, issuedAt: certificate.issuedAt, issueDate: snapshot.issueDate ?? certificateDate.format(certificate.issuedAt), revokedAt: certificate.revokedAt } });
 }));
 router.use(requireAuth);
+router.use('/student', requireOwnUserQuery);
 router.get('/admin', requirePlatform, asyncRoute(async (_req, res) => {
   const requests = await prisma.certificateRequest.findMany({
     where: { reviewedAt: null }, orderBy: { requestedAt: 'asc' },

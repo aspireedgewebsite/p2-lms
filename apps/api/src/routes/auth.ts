@@ -5,6 +5,8 @@ import { prisma } from '../lib/prisma.js';
 import { asyncRoute, fail } from '../lib/http.js';
 import { adminSessionPrefix, cookieConfig, cookieName, randomToken, SESSION_DURATION_MS, sha256 } from '../lib/security.js';
 import { requireAuth } from '../middleware/auth.js';
+import { adminTotpSecret, matchingTotpStep } from '../lib/admin-totp.js';
+import { captchaConfig, requireCaptcha } from '../lib/captcha.js';
 import { registerSchema, registerStudent } from '../lib/student-registration.js';
 import { createEmailOtp, otpAttempts, otpConfig, otpCooldownSeconds, otpHash, otpSecret, sendEmailOtp } from '../lib/registration-otp.js';
 
@@ -28,8 +30,16 @@ async function issueSession(userId: string, tenantId: string | null, res: import
   return csrfToken;
 }
 
+router.get('/captcha', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const config = captchaConfig();
+  res.json({ data: config ? { provider: config.provider, siteKey: config.siteKey } : null });
+});
+
 router.post('/register', asyncRoute(async (req, res) => {
-  const { delivered, resendAfterSeconds, delivery } = await registerStudent(registerSchema.parse(req.body));
+  await requireCaptcha(req, 'register');
+  const { captchaToken: _captchaToken, ...fields } = req.body;
+  const { delivered, resendAfterSeconds, delivery } = await registerStudent(registerSchema.parse(fields));
   res.status(201).json({ data: { delivered, resendAfterSeconds, ...(delivery ? { delivery } : {}) } });
 }));
 
@@ -71,7 +81,10 @@ router.post('/resend-otp', asyncRoute(async (req, res) => {
 }));
 
 router.post('/login', asyncRoute(async (req, res) => {
-  const { email, password, tenantSlug, otp } = loginSchema.parse(req.body);
+  await requireCaptcha(req, 'login');
+  const input = loginSchema.safeParse(req.body);
+  if (!input.success) fail(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+  const { email, password, tenantSlug, otp } = input.data;
   const user = await prisma.user.findUnique({ where: { email } });
   const validPassword = await argon2.verify(user?.passwordHash ?? await dummyPassword, password);
   if (!user?.passwordHash || !validPassword) {
@@ -81,9 +94,10 @@ router.post('/login', asyncRoute(async (req, res) => {
   const tenantId: null = null;
   if (user.platformRole !== 'SUPER_ADMIN') {
     const student = await prisma.studentAccount.findUnique({ where: { userId: user.id } });
-    if (!student || student.status !== 'ACTIVE') fail(403, 'ACCOUNT_UNAVAILABLE', 'Student account is unavailable.');
-    if (!user.emailVerifiedAt) fail(403, 'EMAIL_UNVERIFIED', 'Verify your email before signing in.');
-  } else if (!otp) {
+    if (!student || student.status !== 'ACTIVE' || !user.emailVerifiedAt) {
+      fail(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+    }
+  } else if (!user.emailVerifiedAt && !otp) {
     const config = otpConfig(email);
     const challenge = createEmailOtp(email, config.secret, user.emailOtpHash);
     const cutoff = new Date(Date.now() - otpCooldownSeconds * 1000);
@@ -97,22 +111,42 @@ router.post('/login', asyncRoute(async (req, res) => {
         data: { emailOtpHash: null, emailOtpExpiresAt: null, emailOtpLastSentAt: null } });
       fail(503, 'OTP_DELIVERY_FAILED', 'Unable to send a sign-in code. Try again.');
     }
-    res.status(202).json({ data: { otpRequired: true } });
+    res.status(202).json({ data: { challenge: 'email' } });
     return;
-  } else {
+  } else if (!user.emailVerifiedAt) {
     const now = new Date();
     const where = {
-      id: user.id, platformRole: 'SUPER_ADMIN' as const, passwordHash: user.passwordHash,
+      id: user.id, platformRole: 'SUPER_ADMIN' as const, passwordHash: user.passwordHash, emailVerifiedAt: null,
       emailOtpHash: user.emailOtpHash, emailOtpExpiresAt: { gt: now }, emailOtpAttempts: { lt: otpAttempts },
     };
-    if (user.emailOtpHash !== otpHash(email, otp, otpSecret())) {
+    if (!otp || user.emailOtpHash !== otpHash(email, otp, otpSecret())) {
       await prisma.user.updateMany({ where, data: { emailOtpAttempts: { increment: 1 } } });
       fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
     }
     const consumed = await prisma.user.updateMany({ where, data: {
-      emailVerifiedAt: user.emailVerifiedAt ?? now, emailOtpHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0, emailOtpLastSentAt: null,
+      emailVerifiedAt: now, emailOtpHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0, emailOtpLastSentAt: null,
     } });
     if (!consumed.count) fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
+    res.status(202).json({ data: { challenge: 'totp' } });
+    return;
+  } else {
+    const secret = adminTotpSecret(email);
+    if (!secret) fail(503, 'ADMIN_TOTP_UNAVAILABLE', 'Administrator sign-in is unavailable. Contact support.');
+    if (!otp) {
+      res.status(202).json({ data: { challenge: 'totp' } });
+      return;
+    }
+    const usedAt = matchingTotpStep(secret, otp);
+    if (!usedAt) fail(401, 'OTP_INVALID', 'Invalid or already used authenticator code.');
+    const claimed = await prisma.user.updateMany({
+      where: {
+        id: user.id, platformRole: 'SUPER_ADMIN', passwordHash: user.passwordHash,
+        emailVerifiedAt: { not: null },
+        OR: [{ adminTotpLastUsedAt: null }, { adminTotpLastUsedAt: { lt: usedAt } }],
+      },
+      data: { adminTotpLastUsedAt: usedAt },
+    });
+    if (!claimed.count) fail(401, 'OTP_INVALID', 'Invalid or already used authenticator code.');
   }
   // Invalidate the old session if a user signs in again in the same browser.
   const oldCookie = req.cookies?.[cookieName];

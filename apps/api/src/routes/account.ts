@@ -5,7 +5,7 @@ import { z } from 'zod';
 import argon2 from 'argon2';
 import { prisma } from '../lib/prisma.js';
 import { asyncRoute, fail } from '../lib/http.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireOwnUserQuery } from '../middleware/auth.js';
 import { queueAccountLink, consumeAccountToken } from '../lib/account-tokens.js';
 import { newPasswordSchema, replacePassword } from '../lib/passwords.js';
 import { cookieName, cookieConfig } from '../lib/security.js';
@@ -35,7 +35,7 @@ router.post('/verification-email', requireAuth, asyncRoute(async (req, res) => {
   if (!user.emailVerifiedAt) await queueAccountLink(user.id, user.email, 'VERIFY_EMAIL');
   res.json({ data: { message: 'Verification email requested.' } });
 }));
-router.get('/profile', requireAuth, asyncRoute(async (req, res) => {
+router.get('/profile', requireAuth, requireOwnUserQuery, asyncRoute(async (req, res) => {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.userId },
     select: { name: true, email: true, emailVerifiedAt: true, directStudent: { select: { phone: true, studentCode: true, gender: true } } } });
   res.json({ data: user });

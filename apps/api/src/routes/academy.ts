@@ -9,7 +9,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { asyncRoute, fail, pageInput, sendList } from '../lib/http.js';
-import { requireAuth, requirePlatform, requireStudent } from '../middleware/auth.js';
+import { requireAuth, requireOwnUserQuery, requirePlatform, requireStudent } from '../middleware/auth.js';
 
 const router = Router();
 const id = z.string().uuid();
@@ -38,11 +38,24 @@ const resourceUrl = z.string().url().max(2000)
   .refine(v => /^https?:\/\//i.test(v), 'Use an HTTP or HTTPS URL')
   .refine(v => !isDirectB2Url(v), 'Upload through the course media manager instead of entering a direct B2 link.');
 
-function stripDirectB2Urls<T extends { contentUrl: string | null; resources: { url: string }[] }>(lesson: T): T {
+function isPrivateCourseMedia(value: string) {
+  if (isDirectB2Url(value)) return false;
+  if (process.env.NODE_ENV !== 'production') return true;
+  try {
+    const url = new URL(value);
+    const origin = new URL(process.env.API_ORIGIN || process.env.WEB_ORIGIN || 'http://localhost:4000').origin;
+    return url.origin === origin && url.pathname.startsWith('/api/v1/media/b2/') && !url.search && !url.hash;
+  } catch { return false; }
+}
+const privateMediaUrl = resourceUrl.refine(isPrivateCourseMedia, 'Upload this file through the course media manager.');
+
+function filterLessonMedia<T extends { kind: string; contentUrl: string | null; resources: { url: string }[] }>(lesson: T): T {
+  const url = lesson.contentUrl;
+  const privateFile = lesson.kind === 'VIDEO' || lesson.kind === 'PDF';
   return {
     ...lesson,
-    contentUrl: lesson.contentUrl && isDirectB2Url(lesson.contentUrl) ? null : lesson.contentUrl,
-    resources: lesson.resources.filter(resource => !isDirectB2Url(resource.url)),
+    contentUrl: url && (isDirectB2Url(url) || (privateFile && !isPrivateCourseMedia(url))) ? null : url,
+    resources: lesson.resources.filter(resource => isPrivateCourseMedia(resource.url)),
   };
 }
 const lessonInput = z.object({
@@ -122,10 +135,11 @@ router.get('/courses/:id/preview/:lessonId', asyncRoute(async (req, res) => {
   const lesson = await prisma.lesson.findFirst({ where: { id: id.parse(req.params.lessonId), isPreview: true, ...visibleLesson, courseId, course: { tenantId: null, status: 'PUBLISHED' } },
     select: { id: true, title: true, kind: true, content: true, contentUrl: true, resources: { orderBy: resourceOrder } } });
   if (!lesson) fail(404, 'PREVIEW_NOT_FOUND', 'Preview is unavailable.');
-  res.json({ data: stripDirectB2Urls(lesson) });
+  res.json({ data: filterLessonMedia(lesson) });
 }));
 
 router.use(requireAuth);
+router.use('/student', requireOwnUserQuery);
 
 // Student-only queries. Every access to course content is gated by active enrollment.
 router.get('/student/dashboard', requireStudent, asyncRoute(async (req, res) => {
@@ -156,7 +170,7 @@ router.get('/student/courses/:id', requireStudent, asyncRoute(async (req, res) =
     lessons: { where: visibleLesson, orderBy: lessonOrder, omit: { legacyModuleId: true }, include: { resources: { orderBy: resourceOrder } } },
   } });
   if (!course) fail(404, 'COURSE_NOT_FOUND', 'Course no longer exists.');
-  res.json({ data: { course: { id: course.id, title: course.title, description: course.description, lessons: course.lessons.map(stripDirectB2Urls) }, lastLessonId: enrollment.lastLessonId, progress: enrollment.progress.filter(p => course.lessons.some(l => l.id === p.lessonId)) } });
+  res.json({ data: { course: { id: course.id, title: course.title, description: course.description, lessons: course.lessons.map(filterLessonMedia) }, lastLessonId: enrollment.lastLessonId, progress: enrollment.progress.filter(p => course.lessons.some(l => l.id === p.lessonId)) } });
 }));
 router.post(['/student/lessons/:id/complete', '/student/lessons/:id/visit'], requireStudent, asyncRoute(async (req, res) => {
   const lessonId = id.parse(req.params.id);
@@ -444,7 +458,7 @@ router.patch('/admin/courses/:id', asyncRoute(async (req, res) => {
 }));
 router.post('/admin/courses/:id/videos', asyncRoute(async (req, res) => {
   const courseId = id.parse(req.params.id);
-  const data = lessonInput.omit({ kind: true }).extend({ contentUrl: resourceUrl }).parse(req.body);
+  const data = lessonInput.omit({ kind: true }).extend({ contentUrl: privateMediaUrl }).parse(req.body);
   const record = await prisma.$transaction(async tx => {
     if (!await tx.course.findFirst({ where: { id: courseId, tenantId: null }, select: { id: true } })) fail(404, 'COURSE_NOT_FOUND', 'Course not found.');
     const last = await tx.lesson.aggregate({ where: { courseId }, _max: { position: true } });
@@ -478,13 +492,18 @@ router.patch('/admin/lessons/:id/archive', asyncRoute(async (req, res) => {
 }));
 router.patch('/admin/lessons/:id', asyncRoute(async (req, res) => {
   const lessonId = id.parse(req.params.id);
+  const data = lessonInput.omit({ kind: true }).partial().parse(req.body);
+  if (data.contentUrl && !isPrivateCourseMedia(data.contentUrl)) {
+    const lesson = await prisma.lesson.findFirst({ where: { id: lessonId, course: { tenantId: null } }, select: { kind: true } });
+    if (lesson?.kind === 'VIDEO' || lesson?.kind === 'PDF') privateMediaUrl.parse(data.contentUrl);
+  }
   const result = await prisma.lesson.updateMany({
-    where: { id: lessonId, course: { tenantId: null } }, data: lessonInput.omit({ kind: true }).partial().parse(req.body),
+    where: { id: lessonId, course: { tenantId: null } }, data,
   });
   if (!result.count) fail(404, 'LESSON_NOT_FOUND', 'Lesson not found.');
   res.json({ data: await prisma.lesson.findUniqueOrThrow({ where: { id: lessonId } }) });
 }));
-const resourceInput = z.object({ title: z.string().trim().min(1).max(180), kind: z.nativeEnum(LessonResourceKind), url: resourceUrl }).strict();
+const resourceInput = z.object({ title: z.string().trim().min(1).max(180), kind: z.nativeEnum(LessonResourceKind), url: privateMediaUrl }).strict();
 router.post('/admin/lessons/:id/resources', asyncRoute(async (req, res) => {
   const lessonId = id.parse(req.params.id);
   const data = resourceInput.parse(req.body);

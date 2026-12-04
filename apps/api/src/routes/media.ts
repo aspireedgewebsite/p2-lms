@@ -292,6 +292,9 @@ router.get('/:id', asyncRoute(async (req, res) => {
   let meta: z.infer<typeof metaSchema>;
   try { meta = metaSchema.parse(JSON.parse(await readFile(resolve(storage(), `${assetId}.json`), 'utf8'))); }
   catch { fail(404, 'FILE_NOT_FOUND', 'File not found.'); }
+  if (process.env.NODE_ENV === 'production' && !meta.mime.startsWith('image/')) {
+    fail(404, 'FILE_NOT_FOUND', 'File not found.');
+  }
   const url = `${process.env.API_ORIGIN || 'http://localhost:4000'}/api/v1/media/${assetId}`;
   const access = await authorizeRead(req, meta.courseId, url, true);
   if (access === 'thumbnail' && !meta.mime.startsWith('image/')) fail(403, 'ACCESS_REQUIRED', 'Active course access is required.');

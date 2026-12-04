@@ -237,9 +237,12 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
   setBusy(true); setError('');
   try {
     const payment = await payForCourse(id, course.razorpayQuote.totalPaise);
-    if (payment && !payment.confirmed) setNotice('Payment received for verification. Check My orders for confirmation before trying again.');
-    if (payment?.confirmed) navigate(`/student/learn/${payment.courseId}`);
+    if (payment) navigate(`/student/learn/${payment.courseId}`);
   } catch (err) {
+    if (err instanceof ApiError && err.code === 'PAYMENT_ALREADY_CONFIRMED') {
+      navigate('/student/learn/' + id);
+      return;
+    }
     setError(err instanceof ApiError && err.code === 'PAYMENT_NOT_CONFIRMED'
       ? 'Your payment is awaiting confirmation. Check your purchase history before trying to pay again.'
       : messageFromError(err));
@@ -267,7 +270,7 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
       {method === 'RAZORPAY' ? (
         course.onlineCheckout && course.razorpayQuote ? <div className="academy-notice">
           {course.razorpayQuote.surchargePaise === null ? <>
-            <p>Existing Razorpay order</p>
+            <p>The existing Razorpay order has a previous price. Contact support before paying.</p>
             <p>Current course price {inr(course.pricePaise)}</p>
             <p>Difference from current price {inr(course.razorpayQuote.totalPaise - course.pricePaise)}</p>
           </> : <>
@@ -286,7 +289,7 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
       </>}
     </form></>}{error&&<Alert message={error}/>} {notice&&<Alert message={notice} success/>}
     <button className="primary-button academy-full" disabled={busy || (method === 'RAZORPAY' && course.pricePaise > 0
-        ? !course.onlineCheckout || me?.scope === 'PLATFORM' : !!notice)}
+        ? !course.onlineCheckout || course.razorpayQuote?.surchargePaise === null || me?.scope === 'PLATFORM' : !!notice)}
       type={course.pricePaise!==0 ? 'submit' : 'button'} form={course.pricePaise!==0 ? 'course-access-request' : undefined}
       onClick={course.pricePaise===0 ? () => void order() : undefined}>
       {busy?'Submitting...':!me?'Create student account':course.pricePaise===0?'Enroll for free':method==='RAZORPAY'?'Pay with Razorpay':'Request course access'}<ShoppingBag size={18}/>

@@ -18,7 +18,7 @@ const revision = 'a'.repeat(32);
 const root = '/api/v1/media/courses/' + courseId + '/uploads';
 const play = '/api/v1/media/b2/' + courseId + '/' + assetId + '/' + revision;
 const cookie = 'aspireedge_session=test-session';
-const csrf = 'otp:fixture-csrf';
+const csrf = 'totp:fixture-csrf';
 const send = vi.spyOn(S3Client.prototype, 'send');
 const account = (platformRole: 'SUPER_ADMIN' | 'USER') => ({
   userId: platformRole === 'SUPER_ADMIN' ? 'admin' : 'student', tenantId: null, csrfToken: csrf,
@@ -119,6 +119,7 @@ it('checks premium enrollment before contacting storage and signs authorized ran
   const url = new URL(response.body.data.url);
   expect(url.origin).toBe(config.B2_S3_ENDPOINT);
   expect(url.searchParams.get('versionId')).toBe('verified-version');
+  expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
   expect(url.searchParams.get('X-Amz-SignedHeaders')).not.toContain('range');
   expect(response.headers['cache-control']).toBe('private, no-store');
 });

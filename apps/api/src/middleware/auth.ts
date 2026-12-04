@@ -90,3 +90,10 @@ export const requireStudent: RequestHandler = (req, _res, next) => {
   }
   next();
 };
+
+export const requireOwnUserQuery: RequestHandler = (req, _res, next) => {
+  if (req.query.userId !== undefined && req.query.userId !== req.auth?.userId) {
+    return next(failError(403, 'FORBIDDEN', 'You do not have permission for this action.'));
+  }
+  next();
+};
