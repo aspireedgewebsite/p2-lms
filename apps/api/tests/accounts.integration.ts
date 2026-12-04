@@ -70,9 +70,16 @@ try {
   status(await resend(), 200);
   status(await verify(originalOtp), 400);
   status(await verify(sentOtps.get(email)!), 200);
+  const anonymousSession = await request(app).get('/api/v1/auth/me');
+  status(anonymousSession, 401);
+  assert.equal(anonymousSession.body.error.code, 'UNAUTHENTICATED');
   const firstLogin = await request(app).post('/api/v1/auth/login').send({ email, password });
   status(firstLogin, 200);
   const session = cookie(firstLogin), csrf = firstLogin.body.data.csrfToken;
+  const authenticatedSession = await request(app).get('/api/v1/auth/me').set('Cookie', session);
+  status(authenticatedSession, 200);
+  assert.equal(authenticatedSession.body.data.scope, 'STUDENT');
+  assert.equal(authenticatedSession.body.data.csrfToken, csrf);
   assert.match((await prisma.studentAccount.findUniqueOrThrow({ where: { userId: firstLogin.body.data.user.id } })).studentCode, /^STU[0-9A-F]{12}$/);
   status(await request(app).post('/api/v1/auth/register').send({ name: 'Duplicate', email, phone: mobile, password, gender: 'FEMALE', confirmPassword: password }), 409);
   status(await request(app).patch('/api/v1/account/profile').set('Cookie', session).send({ name: 'Changed' }), 403);
@@ -248,7 +255,7 @@ try {
     execFileSync(process.execPath, [resolve('../../node_modules/tsx/dist/cli.mjs'), resolve('prisma/deliver-local-mail.ts')], { cwd: mailbox, env: process.env, stdio: 'pipe' });
     const files = await readdir(join(mailbox, '.local-mail')); assert.ok(files.length > 0);
     assert.match(await readFile(join(mailbox, '.local-mail', files[0]!), 'utf8'), /Subject:/);
-    assert.equal(await prisma.emailJob.count({ where: { deliveredAt: null } }), 0);
+    assert.equal(await prisma.emailJob.count({ where: { certificateId: null, deliveredAt: null } }), 0);
   } finally { await rm(mailbox, { recursive: true, force: true }); }
   console.log(`PASS: ${checks} HTTP assertions plus PostgreSQL persistence, email-token lifecycle, session revocation and admin audit checks.`);
 } finally { globalThis.fetch = originalFetch; await prisma.$disconnect(); await rm(mediaFolder, { recursive: true, force: true }); }

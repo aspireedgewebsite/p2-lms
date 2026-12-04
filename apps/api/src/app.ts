@@ -22,13 +22,28 @@ if (process.env.NODE_ENV === 'production') {
 }
 app.disable('x-powered-by');
 const mediaOrigin = storageEndpoint();
-app.use(helmet(mediaOrigin ? {
+const razorpayApi = 'https://api.razorpay.com';
+const checkoutScripts = [
+  "'self'",
+  'https://checkout.razorpay.com',
+  // The checkout loader can inject this script for risk detection.
+  'https://cdn.razorpay.com/static/cx/razorpay-risk-detection/bundle.js',
+];
+app.use(helmet({
   contentSecurityPolicy: { directives: {
-    connectSrc: ["'self'", mediaOrigin],
-    mediaSrc: ["'self'", mediaOrigin],
-    imgSrc: ["'self'", 'data:', mediaOrigin],
+    scriptSrc: checkoutScripts,
+    scriptSrcElem: checkoutScripts,
+    frameSrc: ["'self'", razorpayApi],
+    connectSrc: [
+      "'self'", razorpayApi, 'https://lumberjack.razorpay.com', 'https://lumberjack-metrics.razorpay.com',
+      ...(mediaOrigin ? [mediaOrigin] : []),
+    ],
+    ...(mediaOrigin ? {
+      mediaSrc: ["'self'", mediaOrigin],
+      imgSrc: ["'self'", 'data:', mediaOrigin],
+    } : {}),
   } },
-} : undefined));
+}));
 const webOrigin = process.env.WEB_ORIGIN || 'http://localhost:5173';
 app.use(cors({ origin: webOrigin, credentials: true }));
 app.post('/api/v1/payments/razorpay/webhook', express.raw({ type: 'application/json', limit: '256kb' }), razorpayWebhook);
