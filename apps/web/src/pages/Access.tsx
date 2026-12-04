@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, LoaderCircle } from 'lucide-react';
 import { StudentGenderField } from '../components/StudentGenderField';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, type LoginChallenge } from '../context/AuthContext';
 import { messageFromError } from '../lib/api';
 import { Captcha } from '../components/Captcha';
 import stackedLogo from '../assets/Aspireedge_Learning_Logo_stacked.png';
@@ -58,7 +58,8 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
   const [email, setEmail] = useState(() => typeof state?.email === 'string' ? state.email : '');
   const [phase, setPhase] = useState<'idle' | 'pending' | 'complete'>('idle');
   const [error, setError] = useState('');
-  const [challenge, setChallenge] = useState<'email' | 'totp' | null>(null);
+  const [challenge, setChallenge] = useState<LoginChallenge | null>(null);
+  const [canChoose, setCanChoose] = useState(false);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const destination = me?.scope === 'PLATFORM' ? '/admin' : '/student';
@@ -86,9 +87,13 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
         navigate('/verify-email', { replace: true, state: { email, ...result } });
         return;
       } else {
-        const otp = String(data.get('otp') ?? '').trim();
-        const nextChallenge = await login(email, password, undefined, otp || undefined, captchaToken);
+        const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+        const sendEmail = submitter?.value === 'send-email';
+        const otp = sendEmail ? '' : String(data.get('otp') ?? '').trim();
+        const method = sendEmail ? 'email' : challenge === 'email' || challenge === 'totp' ? challenge : undefined;
+        const nextChallenge = await login(email, password, undefined, otp || undefined, captchaToken, method);
         if (nextChallenge) {
+          if (nextChallenge === 'choose') setCanChoose(true);
           setChallenge(nextChallenge);
           setPhase('idle');
           return;
@@ -117,28 +122,35 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
         <input id="name" name="name" autoComplete="name" required minLength={2} maxLength={120}/>
       </div>}
       <div className="access-field"><label htmlFor="email">Email address</label>
-        <input id="email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={event => { setEmail(event.target.value); setChallenge(null); }}/>
+        <input id="email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={event => { setEmail(event.target.value); setChallenge(null); setCanChoose(false); }}/>
       </div>
       {signup && <div className="access-field"><label htmlFor="phone">Mobile number</label>
         <input id="phone" name="phone" type="tel" autoComplete="tel" maxLength={25} required/>
       </div>}
       {signup && <div className="access-field"><StudentGenderField required/></div>}
       <PasswordField signup={signup}/>
-      {!signup && challenge && <div className="access-field" key={challenge}>
+      {!signup && challenge === 'choose' && <div className="access-field">
+        <span className="access-choice-label">Choose how to verify your sign-in</span>
+        <button type="submit" value="send-email" className="secondary-button" disabled={pending || !captchaToken}>Email me a code</button>
+        <button type="button" className="secondary-button" disabled={pending} onClick={() => setChallenge('totp')}>Use authenticator app</button>
+      </div>}
+      {!signup && (challenge === 'email' || challenge === 'totp') && <div className="access-field" key={challenge}>
         <label htmlFor="otp">{challenge === 'email' ? 'Email verification code' : 'Authenticator code'}</label>
         <input id="otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required/>
         <small>{challenge === 'email' ? 'Enter the six-digit code sent to your email.' : 'Enter the current six-digit code from your authenticator app.'}</small>
-        {challenge === 'email' && <button type="button" className="secondary-button" onClick={() => setChallenge(null)}>Request a new code</button>}
       </div>}
       {signup ? <PasswordField signup confirm/> : <div className="access-recovery-links">
         <Link to="/forgot-password">Forgot password?</Link>
         <Link to="/verify-email" state={{ email: email.trim() }}>Resend Verification OTP</Link>
       </div>}
       <Captcha key={captchaAttempt} action={signup ? 'register' : 'login'} onToken={setCaptchaToken}/>
-      <button className="primary-button access-submit" disabled={pending || !captchaToken}>
+      {challenge !== 'choose' && <button className="primary-button access-submit" disabled={pending || !captchaToken}>
         {pending ? <LoaderCircle className="access-spinner" size={19}/> : <KeyRound size={19}/>}
         {feedback || (signup ? 'Create student account' : 'Sign in')}
-      </button>
+      </button>}
+      {/* Kept after the main button so pressing Enter in the code field signs in rather than resending. */}
+      {!signup && challenge === 'email' && <button type="submit" value="send-email" formNoValidate className="secondary-button" disabled={pending || !captchaToken}>Request a new code</button>}
+      {!signup && canChoose && (challenge === 'email' || challenge === 'totp') && <button type="button" className="secondary-button" disabled={pending} onClick={() => setChallenge('choose')}>Use another method</button>}
       <span className="access-status" role="status">{feedback}</span>
     </form>
     <p className="access-switch">

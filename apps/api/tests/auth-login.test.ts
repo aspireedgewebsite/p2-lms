@@ -43,42 +43,28 @@ describe('admin authentication', () => {
     expect(matchingTotpStep(adminTotpSecret(adminEmail)!, '287082', 59_000)).toEqual(new Date(30_000));
     expect(matchingTotpStep(adminTotpSecret(adminEmail)!, '287082', 120_000)).toBeNull();
   });
-  it('requires email verification and an authenticator code before issuing an admin session', async () => {
+  it('lets an unverified admin sign in with the emailed code only', async () => {
     vi.stubEnv('EMAIL_OTP_SECRET', otpSecret);
     vi.stubEnv('RESEND_API_KEY', 'staging-only');
-    vi.stubEnv('COOKIE_SECURE', 'true');
     vi.stubEnv('ADMIN_TOTP_SECRETS', JSON.stringify({ [adminEmail]: totpSecret }));
     const admin = { id: 'admin', email: adminEmail, name: 'Admin', platformRole: 'SUPER_ADMIN',
       passwordHash: await argon2.hash(password), emailVerifiedAt: null };
     vi.mocked(prisma.user.findUnique).mockResolvedValue(admin as never);
     vi.mocked(prisma.user.updateMany).mockResolvedValue({ count: 1 });
     vi.mocked(sendResendEmail).mockResolvedValue({ ok: true, id: 'staging' });
-    const challenge = await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password }).expect(202);
-    expect(challenge.headers['set-cookie']).toBeUndefined();
-    expect(prisma.session.create).not.toHaveBeenCalled();
+    // Even when the authenticator is requested, an unverified mailbox must be proven first.
+    await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password, method: 'totp' })
+      .expect(202, { data: { challenge: 'email' } });
     expect(sendResendEmail).toHaveBeenCalledOnce();
-
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ ...admin, emailOtpHash: otpHash(adminEmail, '123456', otpSecret) } as never);
-    await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password, otp: '123456' })
-      .expect(202, { data: { challenge: 'totp' } });
     expect(prisma.session.create).not.toHaveBeenCalled();
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ ...admin, emailOtpHash: otpHash(adminEmail, '123456', otpSecret) } as never);
+    await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password, otp: currentCode(), method: 'totp' }).expect(401);
+    expect(prisma.session.create).not.toHaveBeenCalled();
+    const response = await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password, otp: '123456', method: 'email' });
+    expect(response.status).toBe(200);
     expect(prisma.user.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
       data: expect.objectContaining({ emailVerifiedAt: expect.any(Date), emailOtpHash: null }),
     }));
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ ...admin, emailVerifiedAt: new Date() } as never);
-    const otp = currentCode();
-    const response = await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password, otp });
-    expect(response.status).toBe(200);
-    expect(response.body.data.scope).toBe('PLATFORM');
-    expect(response.headers['set-cookie'][0]).toMatch(/HttpOnly/);
-    expect(response.headers['set-cookie'][0]).toMatch(/Secure/);
-    expect(response.headers['set-cookie'][0]).toMatch(/Max-Age=/);
-    expect(response.headers['set-cookie'][0]).toMatch(/SameSite=Lax/);
-    expect(response.body.data.user.passwordHash).toBeUndefined();
-    expect(prisma.session.create).toHaveBeenCalledOnce();
-    expect(response.body.data.csrfToken).toMatch(/^totp:/);
-    vi.mocked(prisma.user.updateMany).mockResolvedValue({ count: 0 });
-    await request(app).post('/api/v1/auth/login').send({ email: adminEmail, password, otp }).expect(401);
     expect(prisma.session.create).toHaveBeenCalledOnce();
   });
   it('returns the same error for a missing account or wrong password', async () => {

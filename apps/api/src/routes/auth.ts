@@ -15,6 +15,7 @@ const loginSchema = z.object({
   email: z.string().trim().email().max(254).transform(v => v.toLowerCase()),
   password: z.string().min(1).max(128),
   otp: z.string().regex(/^\d{6}$/).optional(),
+  method: z.enum(['email', 'totp']).optional(),
   tenantSlug: z.string().regex(/^[a-z0-9-]{2,50}$/).optional(),
 });
 const emailInput = loginSchema.shape.email;
@@ -97,56 +98,63 @@ router.post('/login', asyncRoute(async (req, res) => {
     if (!student || student.status !== 'ACTIVE' || !user.emailVerifiedAt) {
       fail(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
     }
-  } else if (!user.emailVerifiedAt && !otp) {
-    const config = otpConfig(email);
-    const challenge = createEmailOtp(email, config.secret, user.emailOtpHash);
-    const cutoff = new Date(Date.now() - otpCooldownSeconds * 1000);
-    const claimed = await prisma.user.updateMany({
-      where: { id: user.id, platformRole: 'SUPER_ADMIN', passwordHash: user.passwordHash,
-        OR: [{ emailOtpLastSentAt: null }, { emailOtpLastSentAt: { lte: cutoff } }] },
-      data: challenge.fields,
-    });
-    if (claimed.count && !await sendEmailOtp(email, user.name, challenge.code, config, 'admin-login')) {
-      await prisma.user.updateMany({ where: { id: user.id, emailOtpHash: challenge.fields.emailOtpHash },
-        data: { emailOtpHash: null, emailOtpExpiresAt: null, emailOtpLastSentAt: null } });
-      fail(503, 'OTP_DELIVERY_FAILED', 'Unable to send a sign-in code. Try again.');
-    }
-    res.status(202).json({ data: { challenge: 'email' } });
-    return;
-  } else if (!user.emailVerifiedAt) {
-    const now = new Date();
-    const where = {
-      id: user.id, platformRole: 'SUPER_ADMIN' as const, passwordHash: user.passwordHash, emailVerifiedAt: null,
-      emailOtpHash: user.emailOtpHash, emailOtpExpiresAt: { gt: now }, emailOtpAttempts: { lt: otpAttempts },
-    };
-    if (!otp || user.emailOtpHash !== otpHash(email, otp, otpSecret())) {
-      await prisma.user.updateMany({ where, data: { emailOtpAttempts: { increment: 1 } } });
-      fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
-    }
-    const consumed = await prisma.user.updateMany({ where, data: {
-      emailVerifiedAt: now, emailOtpHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0, emailOtpLastSentAt: null,
-    } });
-    if (!consumed.count) fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
-    res.status(202).json({ data: { challenge: 'totp' } });
-    return;
   } else {
-    const secret = adminTotpSecret(email);
-    if (!secret) fail(503, 'ADMIN_TOTP_UNAVAILABLE', 'Administrator sign-in is unavailable. Contact support.');
-    if (!otp) {
-      res.status(202).json({ data: { challenge: 'totp' } });
+    // An admin signs in with either an emailed code or an authenticator code. Unverified
+    // mailboxes, and admins without an enrolled authenticator, can only use email.
+    const totpSecret = adminTotpSecret(email);
+    const method = !user.emailVerifiedAt || !totpSecret ? 'email' : input.data.method ?? (otp ? 'totp' : undefined);
+    if (!method) {
+      res.status(202).json({ data: { challenge: 'choose' } });
       return;
     }
-    const usedAt = matchingTotpStep(secret, otp);
-    if (!usedAt) fail(401, 'OTP_INVALID', 'Invalid or already used authenticator code.');
-    const claimed = await prisma.user.updateMany({
-      where: {
-        id: user.id, platformRole: 'SUPER_ADMIN', passwordHash: user.passwordHash,
-        emailVerifiedAt: { not: null },
-        OR: [{ adminTotpLastUsedAt: null }, { adminTotpLastUsedAt: { lt: usedAt } }],
-      },
-      data: { adminTotpLastUsedAt: usedAt },
-    });
-    if (!claimed.count) fail(401, 'OTP_INVALID', 'Invalid or already used authenticator code.');
+    if (method === 'email' && !otp) {
+      const config = otpConfig(email);
+      const challenge = createEmailOtp(email, config.secret, user.emailOtpHash);
+      const cutoff = new Date(Date.now() - otpCooldownSeconds * 1000);
+      const claimed = await prisma.user.updateMany({
+        where: { id: user.id, platformRole: 'SUPER_ADMIN', passwordHash: user.passwordHash,
+          OR: [{ emailOtpLastSentAt: null }, { emailOtpLastSentAt: { lte: cutoff } }] },
+        data: challenge.fields,
+      });
+      if (claimed.count && !await sendEmailOtp(email, user.name, challenge.code, config, 'admin-login')) {
+        await prisma.user.updateMany({ where: { id: user.id, emailOtpHash: challenge.fields.emailOtpHash },
+          data: { emailOtpHash: null, emailOtpExpiresAt: null, emailOtpLastSentAt: null } });
+        fail(503, 'OTP_DELIVERY_FAILED', 'Unable to send a sign-in code. Try again.');
+      }
+      res.status(202).json({ data: { challenge: 'email' } });
+      return;
+    }
+    if (method === 'email') {
+      const now = new Date();
+      const where = {
+        id: user.id, platformRole: 'SUPER_ADMIN' as const, passwordHash: user.passwordHash,
+        emailOtpHash: user.emailOtpHash, emailOtpExpiresAt: { gt: now }, emailOtpAttempts: { lt: otpAttempts },
+      };
+      if (!user.emailOtpHash || user.emailOtpHash !== otpHash(email, otp!, otpSecret())) {
+        await prisma.user.updateMany({ where, data: { emailOtpAttempts: { increment: 1 } } });
+        fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
+      }
+      const consumed = await prisma.user.updateMany({ where, data: {
+        emailVerifiedAt: user.emailVerifiedAt ?? now, emailOtpHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0, emailOtpLastSentAt: null,
+      } });
+      if (!consumed.count) fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
+    } else {
+      if (!otp) {
+        res.status(202).json({ data: { challenge: 'totp' } });
+        return;
+      }
+      const usedAt = matchingTotpStep(totpSecret!, otp);
+      if (!usedAt) fail(401, 'OTP_INVALID', 'Invalid or already used authenticator code.');
+      const claimed = await prisma.user.updateMany({
+        where: {
+          id: user.id, platformRole: 'SUPER_ADMIN', passwordHash: user.passwordHash,
+          emailVerifiedAt: { not: null },
+          OR: [{ adminTotpLastUsedAt: null }, { adminTotpLastUsedAt: { lt: usedAt } }],
+        },
+        data: { adminTotpLastUsedAt: usedAt },
+      });
+      if (!claimed.count) fail(401, 'OTP_INVALID', 'Invalid or already used authenticator code.');
+    }
   }
   // Invalidate the old session if a user signs in again in the same browser.
   const oldCookie = req.cookies?.[cookieName];

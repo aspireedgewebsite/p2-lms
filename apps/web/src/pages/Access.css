@@ -60,7 +60,7 @@
 .access-heading p { margin: .65rem 0 0; color: #536782; line-height: 1.5; }
 .access-form, .access-field { display: grid; gap: .85rem; }
 .access-field { gap: .35rem; min-width: 0; }
-.access-field label { font-size: .9rem; font-weight: 650; }
+.access-field label, .access-choice-label { font-size: .9rem; font-weight: 650; }
 .access-field label span, .access-field small { color: #526780; font-weight: 400; }
 .access-field select { display: block; margin-top: .35rem; }
 .access-field input, .access-field select {

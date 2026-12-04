@@ -15,10 +15,12 @@ type AuthContextValue = {
   me: AuthMe | null;
   loading: boolean;
   refresh: () => Promise<void>;
-  login: (email: string, password: string, tenantSlug?: string, otp?: string, captchaToken?: string) => Promise<'email' | 'totp' | null>;
+  login: (email: string, password: string, tenantSlug?: string, otp?: string, captchaToken?: string, method?: LoginMethod) => Promise<LoginChallenge | null>;
   logout: () => Promise<void>;
   register: (name: string, email: string, phone: string, password: string, confirmPassword: string, gender: string, captchaToken: string) => Promise<RegistrationResult>;
 };
+export type LoginMethod = 'email' | 'totp';
+export type LoginChallenge = LoginMethod | 'choose';
 const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<AuthMe | null>(null);
@@ -29,9 +31,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
-  async function login(email: string, password: string, tenantSlug?: string, otp?: string, captchaToken?: string) {
-    const response = await api<ApiOne<{ csrfToken: string } | { challenge: 'email' | 'totp' }>>('/auth/login', {
-      method: 'POST', body: JSON.stringify({ email, password, tenantSlug, otp, captchaToken }),
+  async function login(email: string, password: string, tenantSlug?: string, otp?: string, captchaToken?: string, method?: LoginMethod) {
+    const response = await api<ApiOne<{ csrfToken: string } | { challenge: LoginChallenge }>>('/auth/login', {
+      method: 'POST', body: JSON.stringify({ email, password, tenantSlug, otp, method, captchaToken }),
     });
     if ('challenge' in response.data) return response.data.challenge;
     setCsrf(response.data.csrfToken);
