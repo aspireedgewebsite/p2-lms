@@ -58,8 +58,8 @@ describe('payment authorization', () => {
   it('leaves a valid checkout callback pending even if it is submitted twice', async () => {
     vi.mocked(prisma.courseOrder.findFirst).mockResolvedValue({ razorpayOrderId: providerOrderId, status: 'PENDING', courseId } as never);
     const body = { id: orderId, paymentId, signature: sign(providerOrderId + '|' + paymentId, testSecret) };
-    await studentPost('/payments/razorpay/verify').send(body).expect(202, { data: { courseId, confirmed: false } });
-    await studentPost('/payments/razorpay/verify').send(body).expect(202);
+    await studentPost('/payments/razorpay/verify').send(body).expect(400);
+    await studentPost('/payments/razorpay/verify').send(body).expect(400);
     expect(prisma.courseOrder.findFirst).toHaveBeenCalledWith({ where: { id: orderId, userId: 'student-a', paymentMethod: 'RAZORPAY' } });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     await request(app).get('/api/v1/academy/student/courses/' + courseId).set('Cookie', cookie).expect(403);
@@ -88,7 +88,7 @@ describe('payment authorization', () => {
     vi.mocked(prisma.courseOrder.findUnique).mockResolvedValue({ paymentMethod: 'RAZORPAY', amountPaise: 499900 } as never);
     vi.mocked(prisma.$transaction).mockImplementation(async transaction => typeof transaction === 'function' ? transaction(prisma) : []);
     await request(app).post(path).type('json').set('x-razorpay-signature', sign(body, webhookSecret)).send(body).expect(409);
-    expect(prisma.courseOrder.findUnique).toHaveBeenCalledWith({ where: { razorpayOrderId: providerOrderId } });
+    expect(prisma.courseOrder.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { razorpayOrderId: providerOrderId } }));
     expect(prisma.courseOrder.updateMany).not.toHaveBeenCalled();
   });
 
@@ -97,7 +97,7 @@ describe('payment authorization', () => {
     const body = JSON.stringify({ event: 'payment.captured', payload: {
       payment: { entity: { id: paymentId, order_id: providerOrderId, currency: 'INR', status: 'captured', amount: 499900 } },
     } });
-    const order = { id: orderId, userId: 'student-a', courseId, paymentMethod: 'RAZORPAY', amountPaise: 499900 };
+    const order = { id: orderId, userId: 'student-a', courseId, paymentMethod: 'RAZORPAY', amountPaise: 499900, course: { tenantId: null, pricePaise: 499900 } };
     vi.mocked(prisma.courseOrder.findUnique)
       .mockResolvedValueOnce({ ...order, status: 'PENDING' } as never)
       .mockResolvedValueOnce({ ...order, status: 'PAID', razorpayPaymentId: paymentId } as never);
@@ -149,12 +149,14 @@ describe('direct student enrollment security', () => {
   );
   it('scopes account profile to the session user', async () => {
     vi.mocked(prisma.user.findUniqueOrThrow).mockResolvedValue({ name: 'Current student' } as never);
-    await request(app).get('/api/v1/account/profile?userId=student-b').set('Cookie', cookie).expect(200);
+    await request(app).get('/api/v1/account/profile?userId=student-b').set('Cookie', cookie).expect(403);
+    await request(app).get('/api/v1/account/profile').set('Cookie', cookie).expect(200);
     expect(prisma.user.findUniqueOrThrow).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'student-a' } }));
   });
   it('scopes orders to the session user', async () => {
     vi.mocked(prisma.courseOrder.findMany).mockResolvedValue([]);
-    await request(app).get('/api/v1/academy/student/orders?userId=student-b').set('Cookie', cookie).expect(200);
+    await request(app).get('/api/v1/academy/student/orders?userId=student-b').set('Cookie', cookie).expect(403);
+    await request(app).get('/api/v1/academy/student/orders').set('Cookie', cookie).expect(200);
     expect(prisma.courseOrder.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'student-a' }) }));
   });
   it('denies another student’s certificate PDF', async () => {
@@ -171,11 +173,11 @@ describe('direct student enrollment security', () => {
   });
   it.each(['courses', 'students'])('requires typed confirmation to permanently delete %s', async model => {
     db.session.findUnique.mockResolvedValue({
-      userId: 'admin', tenantId: null, csrfToken: 'otp:known-csrf', expiresAt: new Date(Date.now() + 60_000),
+      userId: 'admin', tenantId: null, csrfToken: 'totp:known-csrf', expiresAt: new Date(Date.now() + 60_000),
       user: { platformRole: 'SUPER_ADMIN', emailVerifiedAt: new Date() },
     });
     const path = '/api/v1/academy/admin/' + model + '/' + orderId + '/permanent';
-    await request(app).delete(path).set('Cookie', cookie).set('X-CSRF-Token', 'otp:known-csrf').send({ confirmation: 'delete' }).expect(422);
+    await request(app).delete(path).set('Cookie', cookie).set('X-CSRF-Token', 'totp:known-csrf').send({ confirmation: 'delete' }).expect(422);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

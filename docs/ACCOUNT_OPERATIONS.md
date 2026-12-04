@@ -2,7 +2,25 @@
 
 Run commands from the Aspireedge Learning project root.
 
-Admin sign-in requires the password and a six-digit email code. Before deploying, verify the staging Resend sender can deliver to the admin's mailbox and configure `EMAIL_OTP_SECRET` with at least 32 bytes. A successful challenge verifies the mailbox and creates the admin session. Existing admin sessions created before the change require a fresh sign-in.
+Admin sign-in requires a password, an already verified email address, and a six-digit authenticator code. Before deploying to staging, apply the admin TOTP migration and set `ADMIN_TOTP_SECRETS` in the server secret store to a JSON object keyed by the verified, lowercase admin email. Use a separately generated 160-bit secret for each entry, encoded as 32 uppercase Base32 characters. Enrol the same secret in that admin's authenticator with six digits, SHA-1 and a 30-second period. Keep the secrets out of source control and client environment variables. Every administrator needs an entry before deployment.
+
+For an unverified admin, the first sign-in verifies the mailbox using the existing email code flow before the authenticator challenge. Configure `EMAIL_OTP_SECRET` and the staging Resend sender to support this step. Previous admin sessions require a fresh sign-in.
+
+## CAPTCHA and authentication limits
+
+Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in the Render web service for a standalone Turnstile widget. Alternatively set `HCAPTCHA_SITE_KEY` and `HCAPTCHA_SECRET_KEY`. The app prefers a complete Turnstile pair and otherwise uses a complete hCaptcha pair. Only the site key is exposed to the browser. Configure the widget for the frontend hostname in `WEB_ORIGIN` and use separate credentials on staging and production. Login and registration require a successful verification on every submission, including submissions with an admin code. Without a configured provider the forms stay locked.
+
+| Setting | Default | Scope |
+| --- | --- | --- |
+| `AUTH_RATE_WINDOW_SECONDS` | 900 | Window shared by all the following limits |
+| `AUTH_LOGIN_IP_LIMIT` | 10 | Failed logins per client IP |
+| `AUTH_REGISTER_IP_LIMIT` | 8 | Registration requests per client IP |
+| `AUTH_VERIFY_OTP_IP_LIMIT` | 10 | Email code verification requests per client IP |
+| `AUTH_RESEND_OTP_IP_LIMIT` | 5 | Email code resend requests per client IP |
+| `AUTH_FORGOT_PASSWORD_IP_LIMIT` | 5 | Password reset requests per client IP |
+| `AUTH_ACCOUNT_FAILURE_LIMIT` | 5 | Failed attempts per normalized email for login and email verification, counted separately |
+
+The production API trusts one Render proxy hop and uses Express's resolved client IP. Counters live in each API process and reset on restart. The app's CSP adds only the configured CAPTCHA provider's widget sources.
 
 ## Checks
 

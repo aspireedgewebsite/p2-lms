@@ -17,8 +17,8 @@ export const asyncRoute = (fn: (req: Request, res: Response, next: NextFunction)
   (req, res, next) => { Promise.resolve(fn(req, res, next)).catch(next); };
 
 export function pageInput(query: Request['query']) {
-  const page = Math.max(1, Math.min(10000, Number(query.page) || 1));
-  const pageSize = Math.max(1, Math.min(100, Number(query.pageSize) || 10));
+  const page = Math.max(1, Math.min(10000, Math.trunc(Number(query.page)) || 1));
+  const pageSize = Math.max(1, Math.min(100, Math.trunc(Number(query.pageSize)) || 10));
   const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
   return { page, pageSize, skip: (page - 1) * pageSize, q };
 }

@@ -15,9 +15,9 @@ type AuthContextValue = {
   me: AuthMe | null;
   loading: boolean;
   refresh: () => Promise<void>;
-  login: (email: string, password: string, tenantSlug?: string, otp?: string) => Promise<boolean>;
+  login: (email: string, password: string, tenantSlug?: string, otp?: string, captchaToken?: string) => Promise<'email' | 'totp' | null>;
   logout: () => Promise<void>;
-  register: (name: string, email: string, phone: string, password: string, confirmPassword: string, gender: string) => Promise<RegistrationResult>;
+  register: (name: string, email: string, phone: string, password: string, confirmPassword: string, gender: string, captchaToken: string) => Promise<RegistrationResult>;
 };
 const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -29,17 +29,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
-  async function login(email: string, password: string, tenantSlug?: string, otp?: string) {
-    const response = await api<ApiOne<{ csrfToken: string; otpRequired?: false } | { otpRequired: true }>>('/auth/login', {
-      method: 'POST', body: JSON.stringify({ email, password, tenantSlug, otp }),
+  async function login(email: string, password: string, tenantSlug?: string, otp?: string, captchaToken?: string) {
+    const response = await api<ApiOne<{ csrfToken: string } | { challenge: 'email' | 'totp' }>>('/auth/login', {
+      method: 'POST', body: JSON.stringify({ email, password, tenantSlug, otp, captchaToken }),
     });
-    if (response.data.otpRequired) return false;
+    if ('challenge' in response.data) return response.data.challenge;
     setCsrf(response.data.csrfToken);
     await refresh();
-    return true;
+    return null;
   }
-  async function register(name: string, email: string, phone: string, password: string, confirmPassword: string, gender: string) {
-    const response = await api<ApiOne<RegistrationResult>>('/auth/register', { method: 'POST', body: JSON.stringify({ name, email, phone, password, confirmPassword, gender }) });
+  async function register(name: string, email: string, phone: string, password: string, confirmPassword: string, gender: string, captchaToken: string) {
+    const response = await api<ApiOne<RegistrationResult>>('/auth/register', { method: 'POST', body: JSON.stringify({ name, email, phone, password, confirmPassword, gender, captchaToken }) });
     return response.data;
   }
   async function logout() {

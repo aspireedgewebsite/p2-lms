@@ -5,11 +5,12 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { asyncRoute, fail } from '../lib/http.js';
-import { requireAuth, requirePlatform, requireStudent } from '../middleware/auth.js';
+import { requireAuth, requireOwnUserQuery, requirePlatform, requireStudent } from '../middleware/auth.js';
 import { enrollmentActive } from '../lib/enrollment.js';
 import { questionSchema, questionListSchema, answersSchema, gradeQuiz, quizAudience } from '../lib/assessment.js';
 const router = Router();
 router.use(requireAuth);
+router.use('/student', requireOwnUserQuery);
 const id = z.string().uuid();
 async function courseAccess(userId: string, courseId: string) {
   const enrollment = await prisma.directEnrollment.findUnique({ where: { userId_courseId: { userId, courseId } }, include: { course: { select: { tenantId: true } } } });

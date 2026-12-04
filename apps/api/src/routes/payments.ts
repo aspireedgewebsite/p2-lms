@@ -32,6 +32,9 @@ router.post('/orders', asyncRoute(async (req, res) => {
     if (enrollmentActive(await tx.directEnrollment.findUnique({ where: { userId_courseId: { userId, courseId } } }))) {
       fail(409, 'ALREADY_ENROLLED', 'You already have access to this course.');
     }
+    if (pending.amountPaise !== course.pricePaise) {
+      fail(409, 'CHECKOUT_AMOUNT_CHANGED', 'An existing order has a previous price. Contact support before paying.');
+    }
     if (expectedAmount !== undefined && expectedAmount !== pending.amountPaise) {
       fail(409, 'CHECKOUT_AMOUNT_CHANGED', 'The Razorpay total changed. Refresh this page to review the new amount.');
     }
@@ -45,12 +48,18 @@ router.post('/orders', asyncRoute(async (req, res) => {
 
 async function settlePayment(payment: z.infer<typeof providerPayment>) {
   return prisma.$transaction(async tx => {
-    const order = await tx.courseOrder.findUnique({ where: { razorpayOrderId: payment.order_id } });
+    const order = await tx.courseOrder.findUnique({
+      where: { razorpayOrderId: payment.order_id },
+      include: { course: { select: { pricePaise: true, tenantId: true } } },
+    });
     if (!order || order.paymentMethod !== 'RAZORPAY') return false;
     if (payment.status !== 'captured' || payment.currency !== 'INR' || payment.amount !== order.amountPaise) {
       fail(409, 'PAYMENT_NOT_CONFIRMED', 'Payment has not been confirmed for this order.');
     }
     if (order.status === 'PAID' && order.razorpayPaymentId === payment.id) return true;
+    if (order.course.tenantId !== null || payment.amount !== order.course.pricePaise) {
+      fail(409, 'PAYMENT_PRICE_MISMATCH', 'The captured amount does not match the current course price.');
+    }
     const claimed = await tx.courseOrder.updateMany({
       where: { id: order.id, status: 'PENDING' },
       data: { status: 'PAID', verifiedAt: new Date(), checkoutKey: null, razorpayPaymentId: payment.id, paymentReference: payment.id },
@@ -74,18 +83,18 @@ async function settlePayment(payment: z.infer<typeof providerPayment>) {
   });
 }
 
-router.post('/verify', asyncRoute(async (req, res) => {
+router.post('/verify', asyncRoute(async req => {
   const input = z.object({ id: z.string().uuid(), paymentId, signature: z.string().length(64) }).strict().parse(req.body);
   const order = await prisma.courseOrder.findFirst({ where: { id: input.id, userId: req.auth!.userId, paymentMethod: 'RAZORPAY' } });
   if (!order?.razorpayOrderId) fail(404, 'ORDER_NOT_FOUND', 'Order not found.');
   if (!validRazorpaySignature(`${order.razorpayOrderId}|${input.paymentId}`, input.signature, requireRazorpay().secret)) {
     fail(400, 'PAYMENT_SIGNATURE_INVALID', 'Payment verification failed.');
   }
-  if (order.status === 'PAID' && order.razorpayPaymentId !== input.paymentId) {
-    fail(409, 'PAYMENT_ALREADY_PROCESSED', 'This order was already processed.');
+  if (order.status === 'PAID') {
+    if (order.razorpayPaymentId !== input.paymentId) fail(400, 'PAYMENT_ORDER_MISMATCH', 'Payment verification failed.');
+    fail(400, 'PAYMENT_ALREADY_CONFIRMED', 'This payment was already confirmed by the server.');
   }
-  const confirmed = order.status === 'PAID';
-  res.status(confirmed ? 200 : 202).json({ data: { courseId: order.courseId, confirmed } });
+  fail(400, 'PAYMENT_NOT_CONFIRMED', 'Payment is awaiting capture confirmation.');
 }));
 
 export const razorpayWebhook = asyncRoute(async (req, res) => {

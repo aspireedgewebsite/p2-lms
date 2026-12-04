@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "adminTotpLastUsedAt" TIMESTAMP(3);

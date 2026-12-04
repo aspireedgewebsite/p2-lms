@@ -3,7 +3,8 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, LoaderCircle } from 'lucide-react';
 import { StudentGenderField } from '../components/StudentGenderField';
 import { useAuth } from '../context/AuthContext';
-import { ApiError, messageFromError } from '../lib/api';
+import { messageFromError } from '../lib/api';
+import { Captcha } from '../components/Captcha';
 import stackedLogo from '../assets/Aspireedge_Learning_Logo_stacked.png';
 import learningPhoto from '../assets/academy-learning.jpg';
 import './Access.css';
@@ -57,7 +58,9 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
   const [email, setEmail] = useState(() => typeof state?.email === 'string' ? state.email : '');
   const [phase, setPhase] = useState<'idle' | 'pending' | 'complete'>('idle');
   const [error, setError] = useState('');
-  const [otpRequired, setOtpRequired] = useState(false);
+  const [challenge, setChallenge] = useState<'email' | 'totp' | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const destination = me?.scope === 'PLATFORM' ? '/admin' : '/student';
   const accepted = phase === 'complete' && Boolean(me);
   const pending = phase === 'pending';
@@ -68,7 +71,7 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || accepted) return;
+    if (pending || accepted || !captchaToken) return;
     const data = new FormData(event.currentTarget);
     const email = String(data.get('email') ?? '');
     const password = String(data.get('password') ?? '');
@@ -79,26 +82,25 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
     try {
       if (signup) {
         if (password !== confirmation) throw new Error('Passwords must match.');
-        const result = await register(String(data.get('name') ?? ''), email, String(data.get('phone') ?? ''), password, confirmation, String(data.get('gender') ?? ''));
+        const result = await register(String(data.get('name') ?? ''), email, String(data.get('phone') ?? ''), password, confirmation, String(data.get('gender') ?? ''), captchaToken);
         navigate('/verify-email', { replace: true, state: { email, ...result } });
         return;
       } else {
         const otp = String(data.get('otp') ?? '').trim();
-        if (!await login(email, password, undefined, otp || undefined)) {
-          setOtpRequired(true);
+        const nextChallenge = await login(email, password, undefined, otp || undefined, captchaToken);
+        if (nextChallenge) {
+          setChallenge(nextChallenge);
           setPhase('idle');
           return;
         }
       }
       setPhase('complete');
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'EMAIL_UNVERIFIED') {
-        setError('Your email is not verified yet. Choose Resend Verification OTP below to verify this account.');
-        setPhase('idle');
-        return;
-      }
       setError(messageFromError(err));
       setPhase('idle');
+    } finally {
+      setCaptchaToken(null);
+      setCaptchaAttempt(value => value + 1);
     }
   }
 
@@ -115,24 +117,25 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
         <input id="name" name="name" autoComplete="name" required minLength={2} maxLength={120}/>
       </div>}
       <div className="access-field"><label htmlFor="email">Email address</label>
-        <input id="email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={event => { setEmail(event.target.value); setOtpRequired(false); }}/>
+        <input id="email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={event => { setEmail(event.target.value); setChallenge(null); }}/>
       </div>
       {signup && <div className="access-field"><label htmlFor="phone">Mobile number</label>
         <input id="phone" name="phone" type="tel" autoComplete="tel" maxLength={25} required/>
       </div>}
       {signup && <div className="access-field"><StudentGenderField required/></div>}
       <PasswordField signup={signup}/>
-      {!signup && otpRequired && <div className="access-field">
-        <label htmlFor="otp">Email sign-in code</label>
+      {!signup && challenge && <div className="access-field" key={challenge}>
+        <label htmlFor="otp">{challenge === 'email' ? 'Email verification code' : 'Authenticator code'}</label>
         <input id="otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required/>
-        <small>Enter the six-digit code sent to your email.</small>
-        <button type="button" className="secondary-button" onClick={() => setOtpRequired(false)}>Request a new code</button>
+        <small>{challenge === 'email' ? 'Enter the six-digit code sent to your email.' : 'Enter the current six-digit code from your authenticator app.'}</small>
+        {challenge === 'email' && <button type="button" className="secondary-button" onClick={() => setChallenge(null)}>Request a new code</button>}
       </div>}
       {signup ? <PasswordField signup confirm/> : <div className="access-recovery-links">
         <Link to="/forgot-password">Forgot password?</Link>
         <Link to="/verify-email" state={{ email: email.trim() }}>Resend Verification OTP</Link>
       </div>}
-      <button className="primary-button access-submit" disabled={pending}>
+      <Captcha key={captchaAttempt} action={signup ? 'register' : 'login'} onToken={setCaptchaToken}/>
+      <button className="primary-button access-submit" disabled={pending || !captchaToken}>
         {pending ? <LoaderCircle className="access-spinner" size={19}/> : <KeyRound size={19}/>}
         {feedback || (signup ? 'Create student account' : 'Sign in')}
       </button>

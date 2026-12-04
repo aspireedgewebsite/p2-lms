@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 
 const connection = new URL(process.env.DATABASE_URL!);
 if (!['localhost', '127.0.0.1'].includes(connection.hostname)) throw new Error('Local database required.');
@@ -18,8 +18,16 @@ process.env.LOCAL_STORAGE_PATH = mediaFolder;
 process.env.RESEND_API_KEY = 'test-key';
 process.env.EMAIL_OTP_SECRET = 'disposable-test-secret-at-least-32-bytes';
 const sentOtps = new Map<string, string>();
+process.env.TURNSTILE_SITE_KEY = 'integration-site-key';
+process.env.TURNSTILE_SECRET_KEY = 'integration-secret';
+process.env.AUTH_VERIFY_OTP_IP_LIMIT = '50';
+process.env.AUTH_ACCOUNT_FAILURE_LIMIT = '50';
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
+  if (String(input) === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+    const action = (init?.body as URLSearchParams).get('response');
+    return Response.json({ success: true, hostname: new URL(process.env.WEB_ORIGIN || 'http://localhost:5173').hostname, action });
+  }
   if (String(input) !== 'https://api.resend.com/emails') return originalFetch(input, init);
   const message = JSON.parse(String(init?.body));
   assert.ok(['Your Aspireedge Learning Verification Code', 'Your Aspireedge Learning admin sign-in code'].includes(message.subject));
@@ -39,10 +47,23 @@ let checks = 0;
 function status(response: request.Response, expected: number) { assert.equal(response.status, expected); checks++; }
 function cookie(response: request.Response) { return (response.headers['set-cookie'] as unknown as string[]).map(v => v.split(';')[0]).join('; '); }
 async function signInAdmin(email: string, password: string) {
-  status(await request(app).post('/api/v1/auth/login').send({ email, password }), 202);
-  const otp = sentOtps.get(email);
-  assert.ok(otp);
-  const response = await request(app).post('/api/v1/auth/login').send({ email, password, otp });
+  process.env.ADMIN_TOTP_SECRETS = JSON.stringify({ [email]: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' });
+  const login = (otp?: string) => request(app).post('/api/v1/auth/login').send({ captchaToken: 'login', email, password, otp });
+  const challenge = await login();
+  status(challenge, 202);
+  const verifyEmail = challenge.body.data.challenge === 'email';
+  if (verifyEmail) {
+    const otp = sentOtps.get(email);
+    assert.ok(otp);
+    const verified = await login(otp);
+    status(verified, 202);
+    assert.equal(verified.body.data.challenge, 'totp');
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + (verifyEmail ? 0 : 1)));
+  const digest = createHmac('sha1', '12345678901234567890').update(counter).digest();
+  const otp = String((digest.readUInt32BE(digest[19]! & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+  const response = await login(otp);
   status(response, 200);
   return response;
 }
@@ -52,12 +73,12 @@ async function linkToken(userEmail: string, subject: string) {
   return new URLSearchParams(new URL(link).hash.slice(1)).get('token')!;
 }
 try {
-  status(await request(app).post('/api/v1/auth/register').send({ name: 'Integration Student', email, phone: '9876543210', password, gender: 'FEMALE', confirmPassword: 'mismatch' }), 422);
-  status(await request(app).post('/api/v1/auth/register').send({ name: 'Integration Student', email, phone: '9876543210', password, gender: 'FEMALE', confirmPassword: password, platformRole: 'SUPER_ADMIN' }), 422);
+  status(await request(app).post('/api/v1/auth/register').send({ captchaToken: 'register', name: 'Integration Student', email, phone: '9876543210', password, gender: 'FEMALE', confirmPassword: 'mismatch' }), 422);
+  status(await request(app).post('/api/v1/auth/register').send({ captchaToken: 'register', name: 'Integration Student', email, phone: '9876543210', password, gender: 'FEMALE', confirmPassword: password, platformRole: 'SUPER_ADMIN' }), 422);
   const mobile = `9${String(stamp).replace(/[^0-9]/g, '').slice(-9).padStart(9, '0')}`;
-  const registration = await request(app).post('/api/v1/auth/register').send({ name: 'Integration Student', email, phone: mobile, password, gender: 'FEMALE', confirmPassword: password });
+  const registration = await request(app).post('/api/v1/auth/register').send({ captchaToken: 'register', name: 'Integration Student', email, phone: mobile, password, gender: 'FEMALE', confirmPassword: password });
   status(registration, 201);
-  const duplicatePhone = await request(app).post('/api/v1/auth/register').send({
+  const duplicatePhone = await request(app).post('/api/v1/auth/register').send({ captchaToken: 'register',
     name: 'Duplicate mobile', email: `duplicate-phone-${stamp}@example.invalid`, password,
     confirmPassword: password, gender: 'MALE', phone: `+91 ${mobile.slice(0, 5)}-${mobile.slice(5)}`,
   });
@@ -68,7 +89,7 @@ try {
   const originalOtp = sentOtps.get(email)!;
   const verify = (otp: string) => request(app).post('/api/v1/auth/verify-email').send({ email, otp });
   const resend = () => request(app).post('/api/v1/auth/resend-otp').send({ email });
-  status(await request(app).post('/api/v1/auth/login').send({ email, password }), 403);
+  status(await request(app).post('/api/v1/auth/login').send({ captchaToken: 'login', email, password }), 401);
   status(await resend(), 429);
   const wrongOtp = originalOtp === '000000' ? '000001' : '000000';
   for (let attempt = 0; attempt < 5; attempt++) status(await verify(wrongOtp), 400);
@@ -81,7 +102,7 @@ try {
   const anonymousSession = await request(app).get('/api/v1/auth/me');
   status(anonymousSession, 401);
   assert.equal(anonymousSession.body.error.code, 'UNAUTHENTICATED');
-  const firstLogin = await request(app).post('/api/v1/auth/login').send({ email, password });
+  const firstLogin = await request(app).post('/api/v1/auth/login').send({ captchaToken: 'login', email, password });
   status(firstLogin, 200);
   const session = cookie(firstLogin), csrf = firstLogin.body.data.csrfToken;
   const authenticatedSession = await request(app).get('/api/v1/auth/me').set('Cookie', session);
@@ -89,7 +110,7 @@ try {
   assert.equal(authenticatedSession.body.data.scope, 'STUDENT');
   assert.equal(authenticatedSession.body.data.csrfToken, csrf);
   assert.match((await prisma.studentAccount.findUniqueOrThrow({ where: { userId: firstLogin.body.data.user.id } })).studentCode, /^STU[0-9A-F]{12}$/);
-  status(await request(app).post('/api/v1/auth/register').send({ name: 'Duplicate', email, phone: mobile, password, gender: 'FEMALE', confirmPassword: password }), 409);
+  status(await request(app).post('/api/v1/auth/register').send({ captchaToken: 'register', name: 'Duplicate', email, phone: mobile, password, gender: 'FEMALE', confirmPassword: password }), 409);
   status(await request(app).patch('/api/v1/account/profile').set('Cookie', session).send({ name: 'Changed' }), 403);
   status(await request(app).patch('/api/v1/account/profile').set('Cookie', session).set('X-CSRF-Token', csrf).send({ name: 'Updated Student', phone: '12345' }), 200);
   const profile = await request(app).get('/api/v1/account/profile').set('Cookie', session);
@@ -102,8 +123,8 @@ try {
   status(await request(app).post('/api/v1/account/reset-password').send({ token, password: replacement }), 200);
   status(await request(app).post('/api/v1/account/reset-password').send({ token, password }), 400);
   status(await request(app).get('/api/v1/account/profile').set('Cookie', session), 401);
-  status(await request(app).post('/api/v1/auth/login').send({ email, password }), 401);
-  const login = await request(app).post('/api/v1/auth/login').send({ email, password: replacement }); status(login, 200);
+  status(await request(app).post('/api/v1/auth/login').send({ captchaToken: 'login', email, password }), 401);
+  const login = await request(app).post('/api/v1/auth/login').send({ captchaToken: 'login', email, password: replacement }); status(login, 200);
   status(await request(app).post('/api/v1/account/change-password').set('Cookie', cookie(login)).set('X-CSRF-Token', login.body.data.csrfToken).send({ currentPassword: 'wrong', password }), 401);
   status(await request(app).post('/api/v1/account/change-password').set('Cookie', cookie(login)).set('X-CSRF-Token', login.body.data.csrfToken).send({ currentPassword: replacement, password }), 200);
   status(await request(app).get('/api/v1/account/profile').set('Cookie', cookie(login)), 401);
@@ -120,13 +141,13 @@ try {
   const recovered = await signInAdmin(adminEmail, replacement);
   status(await request(app).get('/api/v1/academy/admin/dashboard').set('Cookie', cookie(recovered)), 200);
   const student = await prisma.studentAccount.findUniqueOrThrow({ where: { userId: firstLogin.body.data.user.id } });
-  const studentLogin = await request(app).post('/api/v1/auth/login').send({ email, password }); status(studentLogin, 200);
+  const studentLogin = await request(app).post('/api/v1/auth/login').send({ captchaToken: 'login', email, password }); status(studentLogin, 200);
   status(await request(app).patch(`/api/v1/academy/admin/students/${student.id}`).set('Cookie', cookie(recovered)).set('X-CSRF-Token', recovered.body.data.csrfToken).send({ status: 'DISABLED' }), 200);
   status(await request(app).get('/api/v1/account/profile').set('Cookie', cookie(studentLogin)), 401);
-  status(await request(app).post('/api/v1/auth/login').send({ email, password }), 403);
+  status(await request(app).post('/api/v1/auth/login').send({ captchaToken: 'login', email, password }), 401);
   status(await request(app).patch(`/api/v1/academy/admin/students/${student.id}`).set('Cookie', cookie(recovered)).set('X-CSRF-Token', recovered.body.data.csrfToken).send({ status: 'ACTIVE' }), 200);
   status(await request(app).get('/api/v1/account/profile').set('Cookie', cookie(studentLogin)), 401);
-  const mediaStudent = await request(app).post('/api/v1/auth/login').send({ email, password }); status(mediaStudent, 200);
+  const mediaStudent = await request(app).post('/api/v1/auth/login').send({ captchaToken: 'login', email, password }); status(mediaStudent, 200);
   const courseResponse = await request(app).post('/api/v1/academy/admin/courses').set('Cookie', cookie(recovered)).set('X-CSRF-Token', recovered.body.data.csrfToken).send({ title: 'Integration media course', pricePaise: 10000, status: 'PUBLISHED' }); status(courseResponse, 201);
   const courseId = courseResponse.body.data.id;
   const file = await request(app).post(`/api/v1/media/courses/${courseId}`).set('Cookie', cookie(recovered)).set('X-CSRF-Token', recovered.body.data.csrfToken).set('Content-Type', 'application/pdf').send(Buffer.from('%PDF-1.7\nTest fixture')); status(file, 201);
@@ -203,9 +224,9 @@ try {
   const pdf=await request(app).get(`/api/v1/certificates/${certificateId}/pdf`).set('Cookie',cookie(mediaStudent));status(pdf,200);assert.match(pdf.headers['content-type'],/application\/pdf/);assert.equal(pdf.body.subarray(0,5).toString(),'%PDF-');
   status(await request(app).get(`/api/v1/certificates/${certificateId}/pdf`),401);
   const outsiderEmail = `other-${stamp}@example.invalid`;
-  status(await request(app).post('/api/v1/auth/register').send({name:'Other learner', email: outsiderEmail, phone: mobile, password, gender:'MALE', confirmPassword:password}), 201);
+  status(await request(app).post('/api/v1/auth/register').send({ captchaToken: 'register',name:'Other learner', email: outsiderEmail, phone: mobile, password, gender:'MALE', confirmPassword:password}), 201);
   status(await request(app).post('/api/v1/auth/verify-email').send({email: outsiderEmail, otp: sentOtps.get(outsiderEmail)}), 200);
-  const outsider = await request(app).post('/api/v1/auth/login').send({email: outsiderEmail, password}); status(outsider, 200);
+  const outsider = await request(app).post('/api/v1/auth/login').send({ captchaToken: 'login',email: outsiderEmail, password}); status(outsider, 200);
   status(await request(app).get(`/api/v1/certificates/${certificateId}/pdf`).set('Cookie',cookie(outsider)),403);
   status(await request(app).put(`/api/v1/assessments/student/attempts/${attemptResponse.body.data.id}/answers`).set('Cookie',cookie(outsider)).set('X-CSRF-Token',outsider.body.data.csrfToken).send({answers:[]}),404);
   status(await request(app).get(`/api/v1/assessments/submissions/${submitted.body.data.id}/file`).set('Cookie',cookie(outsider)),403);
