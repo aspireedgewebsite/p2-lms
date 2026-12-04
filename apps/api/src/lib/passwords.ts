@@ -26,6 +26,7 @@ export async function replacePassword(
     });
     if (result.count !== 1) fail(409, 'PASSWORD_CHANGED', 'Credentials changed. Please try again.');
     await tx.session.deleteMany({ where: { userId } });
+    await tx.trustedDevice.deleteMany({ where: { userId } });
     await tx.accountToken.updateMany({ where: { userId, purpose: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } });
     await tx.auditLog.create({ data: {
       actorId: userId, action, entityType: 'User', entityId: userId,

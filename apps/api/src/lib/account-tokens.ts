@@ -41,7 +41,10 @@ export async function consumeAccountToken(raw: string, purpose: 'RESET_PASSWORD'
     if (claimed.count !== 1) fail(400, 'INVALID_TOKEN', 'This link has already been used.');
     await tx.user.update({ where: { id: token.userId }, data: passwordHash ? { passwordHash } : { emailVerifiedAt: new Date() } });
     await tx.accountToken.updateMany({ where: { userId: token.userId, purpose, usedAt: null }, data: { usedAt: new Date() } });
-    if (passwordHash) await tx.session.deleteMany({ where: { userId: token.userId } });
+    if (passwordHash) {
+      await tx.session.deleteMany({ where: { userId: token.userId } });
+      await tx.trustedDevice.deleteMany({ where: { userId: token.userId } });
+    }
     await tx.auditLog.create({ data: { actorId: token.userId, action: purpose, entityType: 'User', entityId: token.userId } });
   });
 }

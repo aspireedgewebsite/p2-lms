@@ -3,7 +3,7 @@ import argon2 from 'argon2';
 import type { PrismaClient } from '@prisma/client';
 import { resetAdminPassword } from '../src/lib/passwords.js';
 
-const tx = { user: { updateMany: vi.fn() }, session: { deleteMany: vi.fn() }, accountToken: { updateMany: vi.fn() }, auditLog: { create: vi.fn() } };
+const tx = { user: { updateMany: vi.fn() }, session: { deleteMany: vi.fn() }, trustedDevice: { deleteMany: vi.fn() }, accountToken: { updateMany: vi.fn() }, auditLog: { create: vi.fn() } };
 const db = { user: { findUnique: vi.fn() }, $transaction: vi.fn(async (fn) => fn(tx)) };
 beforeEach(() => {
   vi.clearAllMocks();

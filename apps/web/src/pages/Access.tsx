@@ -137,7 +137,9 @@ function AccessPage({ signup = false }: { signup?: boolean }) {
       {!signup && (challenge === 'email' || challenge === 'totp') && <div className="access-field" key={challenge}>
         <label htmlFor="otp">{challenge === 'email' ? 'Email verification code' : 'Authenticator code'}</label>
         <input id="otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required/>
-        <small>{challenge === 'email' ? 'Enter the six-digit code sent to your email.' : 'Enter the current six-digit code from your authenticator app.'}</small>
+        <small>{challenge === 'email'
+          ? canChoose ? 'Enter the six-digit code sent to your email.' : 'This is your first sign-in on this device. Enter the six-digit code sent to your email.'
+          : 'Enter the current six-digit code from your authenticator app.'}</small>
       </div>}
       {signup ? <PasswordField signup confirm/> : <div className="access-recovery-links">
         <Link to="/forgot-password">Forgot password?</Link>

@@ -90,6 +90,7 @@ model User {
   quizAssignments QuizAssignment[]
   assignmentSubmissions AssignmentSubmission[]
   sessions       Session[]
+  trustedDevices TrustedDevice[]
   memberships    TenantMembership[]
   studentProfiles Student[]
   trainerProfiles Trainer[]
@@ -166,6 +167,19 @@ model Session {
   user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
   tenant     Tenant? @relation(fields: [tenantId], references: [id])
   @@index([userId, expiresAt])
+}
+
+// A browser where the student has completed an emailed sign-in code. The browser keeps
+// the raw token in a cookie; only its hash is stored.
+model TrustedDevice {
+  id         String @id @default(uuid())
+  userId     String
+  deviceHash String
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+  expiresAt  DateTime
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, deviceHash])
 }
 
 model Invitation {

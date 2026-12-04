@@ -2,7 +2,7 @@ import type { RequestHandler } from 'express';
 import { MembershipRole, PlatformRole } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { fail } from '../lib/http.js';
-import { adminSessionPrefix, cookieName, sha256 } from '../lib/security.js';
+import { adminSessionPrefix, cookieName, sha256, STUDENT_IDLE_MS } from '../lib/security.js';
 
 declare global {
   namespace Express {
@@ -31,6 +31,13 @@ export const loadSession: RequestHandler = async (req, _res, next) => {
     if (!session.user.emailVerifiedAt) { next(); return; }
     if (session.user.platformRole === 'SUPER_ADMIN' && !session.csrfToken.startsWith(adminSessionPrefix)) { next(); return; }
     if (!session.tenantId && session.user.platformRole !== 'SUPER_ADMIN' && session.user.directStudent?.status !== 'ACTIVE') { next(); return; }
+    if (session.user.platformRole !== 'SUPER_ADMIN') {
+      // Sliding idle timeout: refresh at most once a minute, and shorten older long-lived sessions.
+      const remaining = session.expiresAt.getTime() - Date.now();
+      if (remaining < STUDENT_IDLE_MS - 60_000 || remaining > STUDENT_IDLE_MS) {
+        await prisma.session.updateMany({ where: { id: session.id }, data: { expiresAt: new Date(Date.now() + STUDENT_IDLE_MS) } });
+      }
+    }
     let roles: MembershipRole[] = [];
     if (session.tenantId) {
       const memberships = await prisma.tenantMembership.findMany({

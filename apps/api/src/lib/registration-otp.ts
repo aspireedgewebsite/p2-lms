@@ -81,12 +81,19 @@ function escapeHtml(value: string) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-export async function sendEmailOtp(email: string, name: string, code: string, config: ReturnType<typeof otpConfig>, purpose: 'registration' | 'admin-login' = 'registration') {
+export async function sendEmailOtp(email: string, name: string, code: string, config: ReturnType<typeof otpConfig>, purpose: 'registration' | 'admin-login' | 'login' = 'registration') {
   if (config.channel === 'local') return saveLocalOtp(email, code);
   if (purpose === 'admin-login') {
     const result = await sendResendEmail(config, {
       to: email, subject: 'Your Aspireedge Learning admin sign-in code',
       text: 'Your admin sign-in code is ' + code + '. It expires in five minutes. If you did not request it, ignore this message.\n\n' + emailSignature,
+    });
+    return result.ok;
+  }
+  if (purpose === 'login') {
+    const result = await sendResendEmail(config, {
+      to: email, subject: 'Your Aspireedge Learning sign-in code',
+      text: `Hello ${name},\n\nYour sign-in code is ${code}. It expires in five minutes.\n\nWe ask for this code the first time you sign in on a new device. If you did not try to sign in, change your password.\n\n${emailSignature}`,
     });
     return result.ok;
   }

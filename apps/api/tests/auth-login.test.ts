@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto';
 
 vi.mock('../src/lib/prisma.js', () => ({ prisma: {
   user: { findUnique: vi.fn(), updateMany: vi.fn() },
-  session: { create: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn() },
+  session: { create: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn(), updateMany: vi.fn() },
   studentAccount: { findUnique: vi.fn() },
 } }));
 import { prisma } from '../src/lib/prisma.js';

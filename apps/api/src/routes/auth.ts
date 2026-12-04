@@ -1,9 +1,10 @@
 import { Router } from 'express';
+import type { PlatformRole } from '@prisma/client';
 import argon2 from 'argon2';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { asyncRoute, fail } from '../lib/http.js';
-import { adminSessionPrefix, cookieConfig, cookieName, randomToken, SESSION_DURATION_MS, sha256 } from '../lib/security.js';
+import { adminSessionPrefix, cookieConfig, cookieName, DEVICE_TRUST_MS, deviceCookieName, randomToken, SESSION_DURATION_MS, sha256, STUDENT_IDLE_MS } from '../lib/security.js';
 import { requireAuth } from '../middleware/auth.js';
 import { adminTotpSecret, matchingTotpStep } from '../lib/admin-totp.js';
 import { captchaConfig, requireCaptcha } from '../lib/captcha.js';
@@ -25,11 +26,45 @@ async function issueSession(userId: string, tenantId: string | null, res: import
   const csrfToken = (admin ? adminSessionPrefix : '') + randomToken();
   await prisma.session.create({ data: {
     tokenHash: sha256(raw), csrfToken, userId, tenantId,
-    expiresAt: new Date(Date.now() + SESSION_DURATION_MS),
+    expiresAt: new Date(Date.now() + (admin ? SESSION_DURATION_MS : STUDENT_IDLE_MS)),
   } });
   res.cookie(cookieName, raw, cookieConfig());
   return csrfToken;
 }
+type LoginUser = { id: string; email: string; name: string; platformRole: PlatformRole; passwordHash: string | null;
+  emailVerifiedAt: Date | null; emailOtpHash: string | null };
+async function sendLoginCode(user: LoginUser, purpose: 'admin-login' | 'login') {
+  const config = otpConfig(user.email);
+  const challenge = createEmailOtp(user.email, config.secret, user.emailOtpHash);
+  const cutoff = new Date(Date.now() - otpCooldownSeconds * 1000);
+  const claimed = await prisma.user.updateMany({
+    where: { id: user.id, platformRole: user.platformRole, passwordHash: user.passwordHash,
+      OR: [{ emailOtpLastSentAt: null }, { emailOtpLastSentAt: { lte: cutoff } }] },
+    data: challenge.fields,
+  });
+  if (claimed.count && !await sendEmailOtp(user.email, user.name, challenge.code, config, purpose)) {
+    await prisma.user.updateMany({ where: { id: user.id, emailOtpHash: challenge.fields.emailOtpHash },
+      data: { emailOtpHash: null, emailOtpExpiresAt: null, emailOtpLastSentAt: null } });
+    fail(503, 'OTP_DELIVERY_FAILED', 'Unable to send a sign-in code. Try again.');
+  }
+}
+async function consumeLoginCode(user: LoginUser, otp: string) {
+  const now = new Date();
+  const where = {
+    id: user.id, platformRole: user.platformRole, passwordHash: user.passwordHash,
+    emailOtpHash: user.emailOtpHash, emailOtpExpiresAt: { gt: now }, emailOtpAttempts: { lt: otpAttempts },
+  };
+  if (!user.emailOtpHash || user.emailOtpHash !== otpHash(user.email, otp, otpSecret())) {
+    await prisma.user.updateMany({ where, data: { emailOtpAttempts: { increment: 1 } } });
+    fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
+  }
+  const consumed = await prisma.user.updateMany({ where, data: {
+    emailVerifiedAt: user.emailVerifiedAt ?? now, emailOtpHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0, emailOtpLastSentAt: null,
+  } });
+  if (!consumed.count) fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
+}
+const deviceCookieConfig = () => ({ ...cookieConfig(), maxAge: DEVICE_TRUST_MS });
+const deviceToken = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : undefined;
 
 router.get('/captcha', (_req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -98,6 +133,30 @@ router.post('/login', asyncRoute(async (req, res) => {
     if (!student || student.status !== 'ACTIVE' || !user.emailVerifiedAt) {
       fail(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
     }
+    // The first sign-in on a browser needs an emailed code; that browser is then remembered.
+    const now = new Date();
+    const existingToken = deviceToken(req.cookies?.[deviceCookieName]);
+    const trusted = existingToken && await prisma.trustedDevice.findFirst({
+      where: { userId: user.id, deviceHash: sha256(existingToken), expiresAt: { gt: now } }, select: { id: true },
+    });
+    if (trusted) {
+      await prisma.trustedDevice.update({ where: { id: trusted.id }, data: { lastUsedAt: now } });
+    } else {
+      if (!otp) {
+        await sendLoginCode(user, 'login');
+        res.status(202).json({ data: { challenge: 'email' } });
+        return;
+      }
+      await consumeLoginCode(user, otp);
+      const token = existingToken ?? randomToken();
+      const expiresAt = new Date(now.getTime() + DEVICE_TRUST_MS);
+      await prisma.trustedDevice.upsert({
+        where: { userId_deviceHash: { userId: user.id, deviceHash: sha256(token) } },
+        create: { userId: user.id, deviceHash: sha256(token), expiresAt },
+        update: { expiresAt, lastUsedAt: now },
+      });
+      res.cookie(deviceCookieName, token, deviceCookieConfig());
+    }
   } else {
     // An admin signs in with either an emailed code or an authenticator code. Unverified
     // mailboxes, and admins without an enrolled authenticator, can only use email.
@@ -108,36 +167,12 @@ router.post('/login', asyncRoute(async (req, res) => {
       return;
     }
     if (method === 'email' && !otp) {
-      const config = otpConfig(email);
-      const challenge = createEmailOtp(email, config.secret, user.emailOtpHash);
-      const cutoff = new Date(Date.now() - otpCooldownSeconds * 1000);
-      const claimed = await prisma.user.updateMany({
-        where: { id: user.id, platformRole: 'SUPER_ADMIN', passwordHash: user.passwordHash,
-          OR: [{ emailOtpLastSentAt: null }, { emailOtpLastSentAt: { lte: cutoff } }] },
-        data: challenge.fields,
-      });
-      if (claimed.count && !await sendEmailOtp(email, user.name, challenge.code, config, 'admin-login')) {
-        await prisma.user.updateMany({ where: { id: user.id, emailOtpHash: challenge.fields.emailOtpHash },
-          data: { emailOtpHash: null, emailOtpExpiresAt: null, emailOtpLastSentAt: null } });
-        fail(503, 'OTP_DELIVERY_FAILED', 'Unable to send a sign-in code. Try again.');
-      }
+      await sendLoginCode(user, 'admin-login');
       res.status(202).json({ data: { challenge: 'email' } });
       return;
     }
     if (method === 'email') {
-      const now = new Date();
-      const where = {
-        id: user.id, platformRole: 'SUPER_ADMIN' as const, passwordHash: user.passwordHash,
-        emailOtpHash: user.emailOtpHash, emailOtpExpiresAt: { gt: now }, emailOtpAttempts: { lt: otpAttempts },
-      };
-      if (!user.emailOtpHash || user.emailOtpHash !== otpHash(email, otp!, otpSecret())) {
-        await prisma.user.updateMany({ where, data: { emailOtpAttempts: { increment: 1 } } });
-        fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
-      }
-      const consumed = await prisma.user.updateMany({ where, data: {
-        emailVerifiedAt: user.emailVerifiedAt ?? now, emailOtpHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0, emailOtpLastSentAt: null,
-      } });
-      if (!consumed.count) fail(401, 'OTP_INVALID', 'The sign-in code is incorrect, expired, or out of attempts.');
+      await consumeLoginCode(user, otp!);
     } else {
       if (!otp) {
         res.status(202).json({ data: { challenge: 'totp' } });

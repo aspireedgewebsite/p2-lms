@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
 vi.mock('../src/lib/prisma.js', () => ({ prisma: {
-  session: { findUnique: vi.fn() },
+  session: { findUnique: vi.fn(), updateMany: vi.fn() },
   directEnrollment: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn() },
   lesson: { findFirst: vi.fn() },
   course: { findFirst: vi.fn() },

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { StudentGender } from '../components/StudentGenderField';
-import { api, setCsrf, type ApiOne } from '../lib/api';
+import { api, ApiError, setCsrf, type ApiOne } from '../lib/api';
 
 export type RegistrationResult = { delivered: boolean; resendAfterSeconds: number; delivery?: 'local' };
 
@@ -31,6 +31,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  // Student sessions expire after 15 idle minutes on the server. While the site stays open,
+  // check in periodically to keep the session alive, and re-check when the tab becomes visible
+  // so a session that expired while the device slept returns the student to sign-in.
+  const studentSignedIn = me?.scope === 'STUDENT';
+  useEffect(() => {
+    if (!studentSignedIn) return;
+    const check = async () => {
+      try { const response = await api<ApiOne<AuthMe>>('/auth/me'); setCsrf(response.data.csrfToken); }
+      catch (error) { if (error instanceof ApiError && error.status === 401) { setCsrf(''); setMe(null); } }
+    };
+    const timer = window.setInterval(() => void check(), 4 * 60 * 1000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, [studentSignedIn]);
   async function login(email: string, password: string, tenantSlug?: string, otp?: string, captchaToken?: string, method?: LoginMethod) {
     const response = await api<ApiOne<{ csrfToken: string } | { challenge: LoginChallenge }>>('/auth/login', {
       method: 'POST', body: JSON.stringify({ email, password, tenantSlug, otp, method, captchaToken }),
