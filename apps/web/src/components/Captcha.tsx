@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type ApiOne } from '../lib/api';
 
 type Provider = 'turnstile' | 'hcaptcha';
-type Config = { provider: Provider; siteKey: string };
+type Config = { provider?: Provider; siteKey: string };
+const fallbackSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
 type Widget = {
   render: (element: HTMLElement, options: Record<string, unknown>) => string;
   remove: (id: string) => void;
@@ -59,21 +60,29 @@ export function Captcha({ action, onToken }: { action: 'login' | 'register'; onT
       onToken(null);
       setFailed(true);
     };
-    void api<ApiOne<Config | null>>('/auth/captcha', { signal: controller.signal }).then(async ({ data }) => {
-      if (!data) { failure(); return; }
-      widget = await loadWidget(data.provider);
+    const render = async () => {
+      const config = await api<ApiOne<Config | null>>('/auth/captcha', { signal: controller.signal })
+        .then(response => response.data)
+        .catch(() => null);
+      if (controller.signal.aborted) return;
+      const apiSiteKey = config?.siteKey?.trim();
+      const siteKey = apiSiteKey || fallbackSiteKey;
+      const provider = (apiSiteKey && config?.provider) || 'turnstile';
+      if (!siteKey) { failure(); return; }
+      widget = await loadWidget(provider);
       if (controller.signal.aborted || !mount.current) return;
       id = widget.render(mount.current, {
-        sitekey: data.siteKey,
+        sitekey: siteKey,
         size: mount.current.clientWidth < 305 ? 'compact' : 'normal',
-        ...(data.provider === 'turnstile' ? { action, 'response-field': false } : {}),
+        ...(provider === 'turnstile' ? { action, 'response-field': false } : {}),
         callback: (value: string) => {
           if (!controller.signal.aborted) { setFailed(false); onToken(value); }
         },
         'expired-callback': () => { if (!controller.signal.aborted) onToken(null); },
         'error-callback': failure,
       });
-    }).catch(failure);
+    };
+    void render().catch(failure);
     return () => {
       controller.abort();
       if (id !== undefined) widget?.remove(id);

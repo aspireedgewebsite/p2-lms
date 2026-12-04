@@ -62,6 +62,7 @@ it('exposes only the site key and applies Render proxy IP and account limits ind
 });
 
 it('falls back to hCaptcha and binds verification to its site key', async () => {
+  vi.stubEnv('TURNSTILE_SITE_KEY', '');
   vi.stubEnv('TURNSTILE_SECRET_KEY', '');
   vi.stubEnv('HCAPTCHA_SITE_KEY', 'fallback-site-key');
   vi.stubEnv('HCAPTCHA_SECRET_KEY', 'fallback-secret');
@@ -75,6 +76,7 @@ it('falls back to hCaptcha and binds verification to its site key', async () => 
 });
 
 it('fails closed without a configured provider', async () => {
+  vi.stubEnv('TURNSTILE_SITE_KEY', '');
   vi.stubEnv('TURNSTILE_SECRET_KEY', '');
   vi.stubEnv('HCAPTCHA_SECRET_KEY', '');
   const { app } = await import('../src/app.js');
@@ -82,4 +84,27 @@ it('fails closed without a configured provider', async () => {
   const result = await request(app).post('/api/v1/auth/register').send({ captchaToken: 'fixture-token' }).expect(503);
   expect(result.body.error.code).toBe('CAPTCHA_UNAVAILABLE');
   expect(verify).not.toHaveBeenCalled();
+});
+
+it('returns the Turnstile site key while refusing to verify without its secret', async () => {
+  vi.stubEnv('TURNSTILE_SECRET_KEY', ' ');
+  const { app } = await import('../src/app.js');
+  await request(app).get('/api/v1/auth/captcha').expect(200, {
+    data: { provider: 'turnstile', siteKey: 'fixture-site-key' },
+  });
+  await request(app).post('/api/v1/auth/login').send({ captchaToken: 'fixture-token' }).expect(503);
+  expect(verify).not.toHaveBeenCalled();
+});
+
+it('verifies tokens from a frontend fallback key when the server has only the secret', async () => {
+  vi.stubEnv('TURNSTILE_SITE_KEY', ' ');
+  vi.stubEnv('HCAPTCHA_SECRET_KEY', '');
+  const { app } = await import('../src/app.js');
+  const config = await request(app).get('/api/v1/auth/captcha').expect(200, { data: null });
+  expect(config.headers['content-security-policy']).toContain('https://challenges.cloudflare.com');
+  verify.mockResolvedValueOnce(Response.json({ success: false }));
+  await request(app).post('/api/v1/auth/register').send({ captchaToken: 'fixture-token' }).expect(400);
+  const [endpoint, options] = verify.mock.calls[0]!;
+  expect(endpoint).toBe(url);
+  expect(options.body.get('secret')).toBe('fixture-secret');
 });

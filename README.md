@@ -130,3 +130,9 @@ The API renders a single A4 landscape PDF with PDFKit. The same renderer serves 
 - Set `WEB_ORIGIN` to the public HTTPS site origin in production. Keep historical public origins routable so previously printed QR codes remain usable. A configured `CERTIFICATE_FONT_PATH` must cover any non-ASCII scripts used in student names or course titles.
 - Student applications use the existing active enrollment and lesson completion checks. Administrators review applications or use the existing manual issuance actions. Students can preview or print in their browser's PDF viewer, download, and copy the verification link from My Certificates. Issued certificates regenerate on demand with their existing IDs. Revoke certificates through the existing admin action.
 - The artwork update requires no database migration. Run `npm run build -w @aspireedge/api`, then run `node dist/prisma/certificate-samples.js` from `apps/api` to regenerate the three private, watermarked PDFs in `tmp/certificate-samples`. Samples do not create certificates or send email.
+
+## Turnstile environment variables
+
+- `TURNSTILE_SITE_KEY` is the public key on the API service. The browser prefers the key from `/api/v1/auth/captcha`.
+- `TURNSTILE_SECRET_KEY` is the API-only secret used to verify login and registration tokens.
+- `VITE_TURNSTILE_SITE_KEY` is an optional public fallback on the Vite frontend. Set it at build time and rebuild the frontend when it changes. Server verification still requires `TURNSTILE_SECRET_KEY`.

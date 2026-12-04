@@ -3,17 +3,20 @@ import { z } from 'zod';
 import { fail } from './http.js';
 
 const turnstileOrigin = 'https://challenges.cloudflare.com';
+export const turnstileSiteKey = () => process.env.TURNSTILE_SITE_KEY?.trim() ?? '';
+
 export function captchaConfig() {
-  const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim();
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim();
-  if (turnstileSiteKey && turnstileSecret) {
-    return { provider: 'turnstile' as const, siteKey: turnstileSiteKey, secret: turnstileSecret };
+  const siteKey = turnstileSiteKey();
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim() ?? '';
+  if (siteKey) {
+    return { provider: 'turnstile' as const, siteKey, secret };
   }
   const hcaptchaSiteKey = process.env.HCAPTCHA_SITE_KEY?.trim();
   const hcaptchaSecret = process.env.HCAPTCHA_SECRET_KEY?.trim();
   if (hcaptchaSiteKey && hcaptchaSecret) {
     return { provider: 'hcaptcha' as const, siteKey: hcaptchaSiteKey, secret: hcaptchaSecret };
   }
+  if (secret) return { provider: 'turnstile' as const, siteKey, secret };
 }
 
 export function captchaCspSources() {
@@ -30,7 +33,7 @@ export async function requireCaptcha(req: Request, action: 'login' | 'register')
     fail(400, 'CAPTCHA_REQUIRED', 'Complete the security check before continuing.');
   }
   const config = captchaConfig();
-  if (!config) fail(503, 'CAPTCHA_UNAVAILABLE', 'The security check is unavailable. Try again later.');
+  if (!config?.secret) fail(503, 'CAPTCHA_UNAVAILABLE', 'The security check is unavailable. Try again later.');
 
   const turnstile = config.provider === 'turnstile';
   const endpoint = turnstile ? turnstileOrigin + '/turnstile/v0/siteverify' : 'https://api.hcaptcha.com/siteverify';

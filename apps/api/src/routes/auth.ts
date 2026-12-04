@@ -33,7 +33,7 @@ async function issueSession(userId: string, tenantId: string | null, res: import
 router.get('/captcha', (_req, res) => {
   res.set('Cache-Control', 'no-store');
   const config = captchaConfig();
-  res.json({ data: config ? { provider: config.provider, siteKey: config.siteKey } : null });
+  res.json({ data: config?.siteKey ? { provider: config.provider, siteKey: config.siteKey } : null });
 });
 
 router.post('/register', asyncRoute(async (req, res) => {

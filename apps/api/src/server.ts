@@ -3,6 +3,12 @@ import { app } from './app.js';
 import { prisma } from './lib/prisma.js';
 import { deliverCertificateEmails } from './lib/certificate-mail.js';
 import { safeErrorDetails } from './lib/safe-error-log.js';
+import { turnstileSiteKey } from './lib/captcha.js';
+
+if (!turnstileSiteKey()) {
+  console.warn('WARNING: TURNSTILE_SITE_KEY not set — captcha will be unavailable');
+}
+
 const port = Number(process.env.PORT) || 4000;
 const server = app.listen(port, () => console.log(`Aspireedge API listening on http://localhost:${port}`));
 let emailBatch: Promise<void> | undefined;

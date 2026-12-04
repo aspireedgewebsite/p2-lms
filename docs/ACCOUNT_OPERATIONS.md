@@ -8,7 +8,7 @@ For an unverified admin, the first sign-in verifies the mailbox using the existi
 
 ## CAPTCHA and authentication limits
 
-Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in the Render web service for a standalone Turnstile widget. Alternatively set `HCAPTCHA_SITE_KEY` and `HCAPTCHA_SECRET_KEY`. The app prefers a complete Turnstile pair and otherwise uses a complete hCaptcha pair. Only the site key is exposed to the browser. Configure the widget for the frontend hostname in `WEB_ORIGIN` and use separate credentials on staging and production. Login and registration require a successful verification on every submission, including submissions with an admin code. Without a configured provider the forms stay locked.
+Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in the Render web service for a standalone Turnstile widget. Alternatively set `HCAPTCHA_SITE_KEY` and `HCAPTCHA_SECRET_KEY`. The app prefers the configured Turnstile site key. Without it, an available hCaptcha pair takes precedence over the Vite fallback. Only set `VITE_TURNSTILE_SITE_KEY` on the frontend as a fallback. Turnstile verification always requires its server-side secret. Only the site key is exposed to the browser. Configure the widget for the frontend hostname in `WEB_ORIGIN` and use separate credentials on staging and production. Login and registration require a successful verification on every submission, including submissions with an admin code. Without a configured provider the forms stay locked.
 
 | Setting | Default | Scope |
 | --- | --- | --- |
