@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "db:generate": "prisma generate",
-    "db:deploy": "prisma generate && prisma migrate deploy",
+    "db:deploy": "prisma migrate deploy",
     "db:verify-user": "node dist/prisma/verify-user-schema.js",
     "db:migrate": "prisma migrate dev",
     "db:sync": "prisma db push",

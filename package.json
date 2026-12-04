@@ -12,6 +12,7 @@
     "typecheck": "npm run typecheck -w @aspireedge/api && npm run typecheck -w @aspireedge/web",
     "test": "npm run test -w @aspireedge/api",
     "db:generate": "npm run db:generate -w @aspireedge/api",
+    "db:deploy": "npm run db:deploy -w @aspireedge/api",
     "db:migrate": "npm run db:migrate -w @aspireedge/api",
     "db:seed": "npm run db:seed -w @aspireedge/api",
     "db:sync": "npm run db:sync -w @aspireedge/api",
