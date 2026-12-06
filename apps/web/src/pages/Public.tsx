@@ -9,7 +9,8 @@ import { ArrowRight, BookOpen, CheckCircle2, Clock, GraduationCap, PlayCircle, S
 import { Brand, BrandLabel, EmptyState, Skeleton, Alert, CourseSkeleton } from '../components/UI';
 import { ApiError, api, messageFromError, type ApiList, type ApiOne } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { usePageTitle } from '../lib/pageTitle';
+import { Seo, SITE_URL } from '../components/Seo';
+import { BRAND, COMPANY, EMAIL, PHONE } from '../lib/legalDetails';
 import learningPhoto from '../assets/academy-learning.jpg';
 export type Course = {instructor:string|null;learningObjectives:string[];id:string;title:string;description:string|null;previewText:string|null;level:string;category:string|null;track:CourseTrack;thumbnailUrl:string|null;durationHours:number|null;onlineCheckout?:boolean;hasAccess?:boolean;razorpayQuote?:{totalPaise:number;surchargePaise:number|null};pricePaise:number;status:string;lessons?:{id:string;title:string;kind:string;position:number;isPreview:boolean}[]};
 export const inr = (p:number) => new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2}).format(p/100);
@@ -75,6 +76,27 @@ function TrackLinks({ base, selected }: { base: string; selected?: CourseTrack }
   </nav>;
 }
 
+const homeDescription = 'Practical, career-focused online courses from Aspireedge Learning, a unit of Aspireedge Private Limited. Learn at your own pace, work on real projects and earn a certificate.';
+const organizationJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'EducationalOrganization',
+  name: BRAND,
+  url: SITE_URL,
+  logo: SITE_URL + '/aspireedge-icon.png',
+  email: EMAIL,
+  telephone: PHONE.replace(/\s/g, ''),
+  parentOrganization: { '@type': 'Organization', name: COMPANY },
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'HIG-323, Kalinga Vihar LIG, Patrapada, Bijipur',
+    addressLocality: 'Bhubaneswar',
+    addressRegion: 'Odisha',
+    postalCode: '751019',
+    addressCountry: 'IN',
+  },
+  description: homeDescription,
+};
+
 export function Landing() {
   const { me } = useAuth();
   const [courses, setCourses] = useState<Course[]>([]);
@@ -89,6 +111,7 @@ export function Landing() {
   }, []);
 
   return <>
+    <Seo description={homeDescription} path="/" jsonLd={organizationJsonLd}/>
     <PublicHeader/>
     <main>
       <section className="academy-hero">
@@ -132,7 +155,6 @@ export function Catalog({ student = false }: { student?: boolean }) {
   const base = student ? '/student/courses' : '/courses';
   const [params, setParams] = useSearchParams();
   const selected = courseTrackInfo(params.get('track'));
-  usePageTitle(selected?.title ?? 'All Courses');
   const track = selected?.id ?? '';
   const search = params.get('q') ?? '';
   const category = params.get('category') ?? '';
@@ -166,7 +188,9 @@ export function Catalog({ student = false }: { student?: boolean }) {
     setParams(next);
   }
 
-  return <>{!student && <PublicHeader/>}
+  return <><Seo title={selected?.title ?? 'All Courses'} noindex={student}
+    description={selected ? `${selected.title} from Aspireedge Learning: ${selected.description}` : 'Browse online courses from Aspireedge Learning: Skill Boost, Professional Mastery and Career Launch programs with practical, project-based lessons.'}
+    path={'/courses' + (selected ? '?track=' + selected.id : '')}/>{!student && <PublicHeader/>}
     <Container className={student ? 'student-catalog' : 'academy-container academy-section public-content'}>
       <h1 className="catalog-title">{selected?.title ?? 'Explore courses'}</h1>
       <p className="academy-muted">{selected?.description ?? 'Browse all courses or choose a course type.'}</p>
@@ -229,7 +253,13 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
    .finally(() => { if (!controller.signal.aborted) setLoading(false); });
   return () => controller.abort();
  }, [authLoading, id, me?.user.id]);
- usePageTitle(course?.id === id ? course?.title ?? 'Course Details' : 'Course Details');
+const currentCourse = course?.id === id ? course : null;
+ // A per-course "Course" JSON-LD block belongs here once course data is final: pass
+ // jsonLd={{ '@context': 'https://schema.org', '@type': 'Course', name, description,
+ // provider: { '@type': 'Organization', name: 'Aspireedge Learning', sameAs: SITE_URL } }}
+ // (plus offers/hasCourseInstance as needed) to the <Seo> below.
+ const courseSeo = <Seo title={currentCourse?.title ?? 'Course Details'} noindex={student} path={'/courses/' + (id ?? '')}
+  description={(currentCourse?.previewText || currentCourse?.description || 'Practical, career-focused online course from Aspireedge Learning.').slice(0, 160)}/>;
  async function order(){if(!me){navigate('/register');return;}if(me.scope!=='STUDENT'){setError('Student account required to request access.');return;}setBusy(true);setError('');try{if(course?.pricePaise===0){await api(`/academy/student/courses/${id}/enroll-free`,{method:'POST'});navigate(`/student/learn/${id}`);return;}await api('/academy/student/orders',{method:'POST',body:JSON.stringify({courseId:id,paymentMethod:method,paymentReference:method === 'UPI' ? reference.trim() : undefined})});setNotice('Request submitted. Your administrator will verify the offline payment and enable course access.');}catch(e){setError(messageFromError(e));}finally{setBusy(false)}}
  async function checkout() {
   if (!me) { navigate('/register'); return; }
@@ -251,7 +281,7 @@ export function CourseDetails({ student = false }: { student?: boolean }) {
   }
  }
  async function viewPreview(lessonId:string){try{const r=await api<ApiOne<{title:string;content:string|null;contentUrl:string|null;resources:LessonResource[];kind:string}>>(`/academy/courses/${id}/preview/${lessonId}`);setPreview(r.data);}catch(e){setError(messageFromError(e));}}
- return <>{!student && <PublicHeader/>}<Container className={student ? "student-catalog" : "academy-container academy-section public-content"}>{(loading || authLoading || !!course && course.id !== id) ? (transitionThumbnail ? <div className="academy-detail-grid"><Skeleton/><aside className="academy-panel academy-checkout"><img className="course-detail-image" src={transitionThumbnail} alt="" style={{ viewTransitionName: transitioning ? "course-cover-" + id : undefined }}/></aside></div> : <Skeleton/>) :error&&!course?<Alert message={error}/>:course&&<><Link to={`${student ? "/student/courses" : "/courses"}?track=${course.track}`} className="academy-back">Back to {courseTrackInfo(course.track)?.title ?? "courses"}</Link><div className="academy-detail-grid"><div><span className="academy-chip">{courseTrackInfo(course.track)?.title ?? 'Online course'} · {course.level}</span>{course.category && <p className="academy-muted">Topic: {course.category}</p>}<h1>{course.title}</h1><p className="academy-lead">{course.description||course.previewText||'Learn at your own pace.'}</p><div className="academy-detail-meta"><span><Clock size={17}/>{course.durationHours||'Self-paced'} {course.durationHours?'hours':''}</span><span><BookOpen size={17}/>{course.lessons?.length||0} lessons</span></div>{course.instructor&&<p><strong>Instructor:</strong> {course.instructor}</p>}{course.learningObjectives?.length>0&&<><h2>What you will learn</h2><ul>{course.learningObjectives.map((objective,index)=><li key={index}>{objective}</li>)}</ul></>}<h2>Course syllabus</h2>{course.lessons?.length ? <div className="academy-module">{course.lessons.map((lesson, index, lessons) => <div key={lesson.id} className="academy-lesson-row">
+ return <>{courseSeo}{!student && <PublicHeader/>}<Container className={student ? "student-catalog" : "academy-container academy-section public-content"}>{(loading || authLoading || !!course && course.id !== id) ? (transitionThumbnail ? <div className="academy-detail-grid"><Skeleton/><aside className="academy-panel academy-checkout"><img className="course-detail-image" src={transitionThumbnail} alt="" style={{ viewTransitionName: transitioning ? "course-cover-" + id : undefined }}/></aside></div> : <Skeleton/>) :error&&!course?<Alert message={error}/>:course&&<><Link to={`${student ? "/student/courses" : "/courses"}?track=${course.track}`} className="academy-back">Back to {courseTrackInfo(course.track)?.title ?? "courses"}</Link><div className="academy-detail-grid"><div><span className="academy-chip">{courseTrackInfo(course.track)?.title ?? 'Online course'} · {course.level}</span>{course.category && <p className="academy-muted">Topic: {course.category}</p>}<h1>{course.title}</h1><p className="academy-lead">{course.description||course.previewText||'Learn at your own pace.'}</p><div className="academy-detail-meta"><span><Clock size={17}/>{course.durationHours||'Self-paced'} {course.durationHours?'hours':''}</span><span><BookOpen size={17}/>{course.lessons?.length||0} lessons</span></div>{course.instructor&&<p><strong>Instructor:</strong> {course.instructor}</p>}{course.learningObjectives?.length>0&&<><h2>What you will learn</h2><ul>{course.learningObjectives.map((objective,index)=><li key={index}>{objective}</li>)}</ul></>}<h2>Course syllabus</h2>{course.lessons?.length ? <div className="academy-module">{course.lessons.map((lesson, index, lessons) => <div key={lesson.id} className="academy-lesson-row">
   <PlayCircle size={16}/>{lesson.kind === 'VIDEO' && `Video ${lessons.slice(0, index + 1).filter(item => item.kind === 'VIDEO').length} · `}{lesson.title}
   {lesson.isPreview && <button className="academy-text-button" onClick={() => viewPreview(lesson.id)}> {lesson.kind === 'VIDEO' ? 'Watch free preview' : 'Free preview'}</button>}
  </div>)}</div> : <p className="academy-muted">Syllabus will be available soon.</p>}{preview&&<div className="academy-panel"><h3>{preview.title}</h3><p style={{whiteSpace:'pre-wrap'}}>{preview.content}</p>{preview.kind === 'VIDEO' && previewFile && <CourseVideo url={previewFile} style={{ width: '100%', display: 'block' }}/>}{previewFile&&<a href={previewFile} target="_blank" rel="noreferrer">Open preview resource</a>}{previewHasLockedFiles && <p>Course enrollment is required to open the attached files.</p>}{previewResources.map(resource => <p key={resource.id}><a href={resource.url} target="_blank" rel="noreferrer">{resource.title} ({resource.kind})</a></p>)}<button onClick={()=>setPreview(null)} className="academy-text-button">Close preview</button></div>}</div><aside className="academy-panel academy-checkout">{course.thumbnailUrl && <img className="course-detail-image" src={course.thumbnailUrl} alt="" style={{ viewTransitionName: transitioning ? "course-cover-" + course.id : undefined }}/>}{hasAccess ? <>

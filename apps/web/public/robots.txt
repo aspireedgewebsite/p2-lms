@@ -1,4 +1,13 @@
 User-agent: *
+Allow: /
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /dashboard
 Disallow: /admin
 Disallow: /student
+Disallow: /api/
+
 Sitemap: https://lms.aspireedgegroup.com/sitemap.xml

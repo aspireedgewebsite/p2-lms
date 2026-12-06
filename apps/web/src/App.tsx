@@ -1,8 +1,8 @@
 import { lazy } from 'react';
-import { usePageTitle } from './lib/pageTitle';
+import { Seo } from './components/Seo';
 import { PageMotion } from './components/PageMotion';
 import { SiteFooter } from './components/SiteFooter';
-import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, ScrollRestoration, useMatches } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, ScrollRestoration, useLocation, useMatches } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/Layout';
 import { Spinner } from './components/UI';
@@ -34,11 +34,16 @@ function Guard({ role }: { role: 'PLATFORM' | 'STUDENT' }) {
   if (me.scope !== role) return <Navigate to={me.scope === 'PLATFORM' ? '/admin' : '/student'} replace/>;
   return <AppLayout/>;
 }
+const privateRoute = /^\/(?:admin|student|login|register|forgot-password|reset-password|verify-email)(?:\/|$)/;
 function RootLayout() {
  const matches = useMatches();
- const title = matches[matches.length - 1]?.handle;
- usePageTitle(typeof title === 'string' ? title : undefined);
- return <AuthProvider><PageMotion/><Outlet/><SiteFooter/><ScrollRestoration/></AuthProvider>;
+ const { pathname } = useLocation();
+ const handle = matches[matches.length - 1]?.handle;
+ const title = typeof handle === 'string' && handle !== 'Aspireedge Learning | Online Courses' ? handle : undefined;
+ // Fallback metadata from the route handle. Public pages render their own <Seo>, which
+ // overrides this; sign-in, account and dashboard routes stay out of search results.
+ const noindex = privateRoute.test(pathname.toLowerCase()) || handle === 'Page Not Found';
+ return <AuthProvider><Seo title={title} noindex={noindex} path={pathname}/><PageMotion/><Outlet/><SiteFooter/><ScrollRestoration/></AuthProvider>;
 }
 const router = createBrowserRouter(createRoutesFromElements(<Route element={<RootLayout/>}>
    <Route path="/" handle="Aspireedge Learning | Online Courses" element={<Landing/>}/>

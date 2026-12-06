@@ -1,0 +1,68 @@
+/* About and Contact sections. Reuses the site's panel, track-card and brand colour tokens. */
+.info-page { max-width: 64rem; }
+.info-section { margin-bottom: 22px; }
+.info-section > h2 { margin: 0 0 .25rem; }
+.info-page ul { list-style: none; margin: 0; padding: 0; }
+
+.info-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: .75rem;
+  background: var(--brand-surface);
+  color: var(--brand-blue);
+}
+
+.info-mission { display: flex; gap: 1rem; align-items: flex-start; background: var(--brand-gradient-soft); }
+.info-mission > svg { flex: none; color: var(--brand-blue); margin-top: .15rem; }
+.info-mission p { margin-bottom: 0; }
+
+.info-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: .9rem;
+  margin-top: 1rem !important;
+}
+.info-feature-grid > li {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  margin: 0;
+  font-weight: 650;
+  color: var(--brand-ink);
+}
+
+.info-audience { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.info-audience li { display: flex; gap: .8rem; align-items: flex-start; }
+.info-audience strong { color: var(--brand-ink); }
+.info-audience p { margin: .2rem 0 0; color: #425b7a; font-size: .95rem; }
+
+.info-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: .9rem;
+  margin: 0;
+}
+.info-stats > div { display: flex; flex-direction: column-reverse; gap: .2rem; margin: 0; text-align: center; }
+.info-stats dt { color: #425b7a; font-weight: 600; }
+.info-stats dd { margin: 0; font-size: 2rem; font-weight: 800; color: var(--brand-blue); }
+
+.info-contact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 0 22px;
+  align-items: start;
+}
+.info-contact-list { display: grid; gap: 1rem; margin: 0; }
+.info-contact-list dt { display: flex; align-items: center; gap: .5rem; font-weight: 700; color: var(--brand-ink); }
+.info-contact-list dt svg { color: var(--brand-blue); }
+.info-contact-list dd { margin: .2rem 0 0 1.6rem; color: #425b7a; overflow-wrap: anywhere; }
+.info-contact-list address { font-style: normal; }
+.info-contact-list a { color: var(--brand-blue); font-weight: 600; }
+
+.info-contact-form textarea { resize: vertical; }
+.info-contact-form button { gap: .5rem; }
+.info-contact-form small { display: block; margin-top: .6rem; color: #56677d; }
+.info-form-error { color: var(--danger); font-weight: 600; margin: 0 0 .8rem; }

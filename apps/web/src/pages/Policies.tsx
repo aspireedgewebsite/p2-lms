@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ADDRESS, BRAND, CIN, COMPANY, EMAIL, GRIEVANCE_OFFICER, LAST_UPDATED, PHONE } from '../lib/legalDetails';
 import { PublicHeader } from './Public';
+import { Seo } from '../components/Seo';
 
 function EmailLink() {
   return <a href={'mailto:' + EMAIL}>{EMAIL}</a>;
@@ -111,9 +112,14 @@ const policies = {
   },
 };
 
+const policySeo: Record<keyof typeof policies, string> = {
+  privacy: 'How Aspireedge Learning collects, uses and protects your personal information when you browse, register and learn online.',
+  terms: 'The terms and conditions for using Aspireedge Learning online courses, student accounts, payments and certificates.',
+  refund: 'Refund and cancellation policy for Aspireedge Learning online course purchases, including eligibility and how to request a refund.',
+};
 export function PolicyPage({ policy }: { policy: keyof typeof policies }) {
   const { title, introduction, Content } = policies[policy];
-  return <><PublicHeader/><main className="academy-container academy-section public-content">
+  return <><Seo title={title} description={policySeo[policy]} path={'/' + policy}/><PublicHeader/><main className="academy-container academy-section public-content">
     <h1>{title}</h1>
     <article className="academy-panel space-y-3 [&_a]:text-[#0752cc] [&_a]:underline [&_h2:not(:first-child)]:mt-6 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-6">
       {introduction}
