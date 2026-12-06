@@ -38,7 +38,7 @@
 .academy-course-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:23px}
 .academy-course-card{border:1px solid #e3eaf4;box-shadow:0 8px 34px #142b5611;border-radius:18px;overflow:hidden;text-decoration:none;background:white;color:#243650;transition:transform .15s,box-shadow .15s}
 .academy-course-card:hover{transform:translateY(-3px);box-shadow:0 16px 38px #142b5622}
-.academy-cover{height:185px;background:linear-gradient(135deg,#dce6fa,#b9d1f2);display:flex;justify-content:center;align-items:center;color:#3764bd}
+.academy-cover{aspect-ratio:16/9;background:linear-gradient(135deg,#dce6fa,#b9d1f2);display:flex;justify-content:center;align-items:center;color:#3764bd}
 .academy-cover img{width:100%;height:100%;object-fit:cover}
 .academy-card-inner{padding:22px}
 .academy-card-inner h3{margin:13px 0 10px;font-size:20px;line-height:1.35;min-height:52px}
