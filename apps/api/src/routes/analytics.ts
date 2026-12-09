@@ -6,10 +6,11 @@ import { asyncRoute, fail } from '../lib/http.js';
 import { enrollmentStatus, enrollmentActive } from '../lib/enrollment.js';
 import { csvRows } from '../lib/csv.js';
 const router = Router();
+const certificateTitleSnapshot = z.object({ courseTitle: z.string().trim().min(1) });
 router.get('/students/:id', asyncRoute(async (req, res) => {
   const student = await prisma.studentAccount.findUnique({ where: { id: z.string().uuid().parse(req.params.id) }, include: { user: { select: {
     name: true, email: true, createdAt: true, emailVerifiedAt: true,
-    certificates: { select: { id: true, issuedAt: true, revokedAt: true, course: { select: { title: true } } }, orderBy: { issuedAt: 'desc' } },
+    certificates: { select: { id: true, issuedAt: true, revokedAt: true, snapshot: true, course: { select: { title: true } } }, orderBy: { issuedAt: 'desc' } },
     quizAttempts: { where: { quiz: { course: { tenantId: null } } }, select: { id: true, number: true, status: true, score: true, passed: true, submittedAt: true, quiz: { select: { title: true } } }, orderBy: { startedAt: 'desc' } },
     assignmentSubmissions: { where: { assignment: { course: { tenantId: null } } }, select: { id: true, submittedAt: true, assignment: { select: { title: true, maxScore: true } }, reviews: { select: { id: true, score: true, feedback: true, createdAt: true }, orderBy: { createdAt: 'desc' } } }, orderBy: { submittedAt: 'desc' } },
     directEnrollments: { where: { course: { tenantId: null } }, include: { course: { select: { title: true, lessons: { where: visibleLesson, select: { id: true } } } }, progress: { include: { lesson: { select: { title: true, archivedAt: true } } } } } },
@@ -24,8 +25,12 @@ router.get('/students/:id', asyncRoute(async (req, res) => {
       completed: e.progress.map(p => ({ lessonId: p.lessonId, title: p.lesson.title, completedAt: p.completedAt, archived: !visibleIds.has(p.lessonId) })),
     };
   });
+  const certificates = student.user.certificates.map(({ snapshot, ...certificate }) => ({
+    ...certificate,
+    courseTitle: certificate.course?.title ?? certificateTitleSnapshot.safeParse(snapshot).data?.courseTitle ?? null,
+  }));
   res.json({ data: { id: student.id, studentCode: student.studentCode, name: student.user.name, email: student.user.email, phone: student.phone, status: student.status,
-    registeredAt: student.user.createdAt, emailVerifiedAt: student.user.emailVerifiedAt, courses, payments: student.user.directOrders, certificates: student.user.certificates, quizzes: student.user.quizAttempts, assignments: student.user.assignmentSubmissions } });
+    registeredAt: student.user.createdAt, emailVerifiedAt: student.user.emailVerifiedAt, courses, payments: student.user.directOrders, certificates, quizzes: student.user.quizAttempts, assignments: student.user.assignmentSubmissions } });
 }));
 router.get('/reports/enrollments', asyncRoute(async (req, res) => {
   const input = z.object({ q: z.string().max(100).optional(), status: z.enum(['ACTIVE', 'REVOKED', 'EXPIRED']).optional(), from: z.string().datetime().optional(), to: z.string().datetime().optional(), sort: z.enum(['recent', 'student']).default('recent'), format: z.enum(['json', 'csv']).default('json') }).parse(req.query);
